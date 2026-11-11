@@ -23,12 +23,28 @@ def build_investigation_report(
     attempts = list(finding.get("attempts") or [])
     inspections = list(finding.get("inspections") or [])
     independent = finding.get("independent_recheck")
+    positive_observation = any(isinstance(a, Mapping) and a.get("marker_detected") is True for a in attempts)
+    if verdict == "verified" and (not positive_observation or _recheck_status(independent) != "confirmed"):
+        verdict = "inconclusive"
+    elif verdict == "not_reproduced" and (not attempts or positive_observation or error):
+        verdict = "inconclusive"
+    elif verdict not in ("verified", "not_reproduced", "inconclusive"):
+        verdict = "inconclusive"
     source_hash = finding.get("source_hash") or ((lifecycle or {}).get("subject_manifest") or {}).get("source_hash")
     summary, why, remediation, next_action = _explanation(
         verdict=verdict,
         finding=finding,
         error=error,
     )
+
+    subject: dict[str, Any] = {
+        "source_hash": source_hash,
+        "working_directory": spec.get("working_directory", "."),
+        "port": spec.get("port"),
+    }
+    for key in ("repository", "commit", "ref"):
+        if spec.get(key):
+            subject[key] = spec[key]
 
     return {
         "schema_version": 1,
@@ -41,11 +57,7 @@ def build_investigation_report(
             "subject_type": spec.get("subject_type"),
             "runtime": spec.get("runtime"),
         },
-        "subject": {
-            "source_hash": source_hash,
-            "working_directory": spec.get("working_directory", "."),
-            "port": spec.get("port"),
-        },
+        "subject": subject,
         "evidence": {
             "source_hash": source_hash,
             "request": {
@@ -75,6 +87,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     evidence = report.get("evidence") or {}
     explanation = report.get("explanation") or {}
     request = evidence.get("request") or {}
+    subject = report.get("subject") or {}
     lines = [
         f"# Cairn investigation `{report.get('investigation_id', 'unknown')}`",
         "",
@@ -88,6 +101,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         "",
         "## Evidence",
         "",
+        *( [f"- Repository: `{subject['repository']}`"] if subject.get("repository") else [] ),
+        *( [f"- Commit: `{subject['commit']}`"] if subject.get("commit") else [] ),
         f"- Source hash: `{evidence.get('source_hash') or 'unavailable'}`",
         f"- Route: `{request.get('path', 'not recorded')}`",
         f"- Parameter: `{request.get('param_name', 'not recorded')}`",
@@ -124,7 +139,6 @@ def render_markdown(report: Mapping[str, Any]) -> str:
 def _explanation(
     *, verdict: str, finding: Mapping[str, Any], error: str | None
 ) -> tuple[str, list[str], list[str], str]:
-    independent = finding.get("independent_recheck") or {}
     attempts = finding.get("attempts") or []
     if verdict == "verified":
         return (
@@ -141,39 +155,21 @@ def _explanation(
             "Open a remediation ticket with the source hash and reproduction recipe.",
         )
     if verdict == "not_reproduced":
-        why = []
-        has_404 = False
-        for att in attempts:
-            if isinstance(att, Mapping) and att.get("status") == 404:
-                why.append(f"Target route '{att.get('path')}' returned HTTP 404 Not Found.")
-                why.append("The running application has no handler registered for this route.")
-                why.append("Command injection could not be executed because the requested endpoint does not exist.")
-                has_404 = True
-                break
-        if not has_404:
-            last_status = attempts[-1].get("status") if attempts and isinstance(attempts[-1], Mapping) else None
-            why.append(f"The investigation completed without marker evidence{f' (last HTTP status: {last_status})' if last_status else ''}.")
-            why.append("The application accepted test requests and handled inputs safely.")
-            why.append("Harmless proof marker was not executed on the operating system.")
-        summary = (
-            "The suspected endpoint was not present in this revision (returned 404)."
-            if has_404
-            else "The security claim was not reproduced: the application handled tested inputs safely without executing commands."
-        )
+        why = ["No marker was observed under the recorded conditions."]
+        missing = [a for a in attempts if isinstance(a, Mapping) and a.get("status") == 404]
+        if missing:
+            why.append(f"{len(missing)} of {len(attempts)} recorded requests returned HTTP 404.")
         return (
-            summary,
+            "The reported behavior was not reproduced under the recorded conditions.",
             why,
-            [
-                "Check the application source code to confirm the exact route path and prefix (e.g. /api/ping).",
-                "Verify that the startup command launched the intended application entrypoint.",
-            ],
-            "Confirm the endpoint route path in the application code and retry.",
+            ["Compare the tested revision, route and runtime with the submitted claim."],
+            "Review coverage before closing the finding.",
         )
     return (
-        "The investigation was inconclusive: testing could not complete.",
-        [error or "The application did not start, dependencies failed to install, or testing timed out."],
-        ["Check the application logs and ensure all required files and dependencies are present."],
-        "Review application startup logs and retry in a fresh sandbox.",
+        "The available evidence does not settle the submitted claim.",
+        [error or "The record lacks sufficient observations for a conclusive verdict."],
+        ["Identify missing evidence or environment details in the activity log."],
+        "Review the evidence gap before making a release decision.",
     )
 
 
