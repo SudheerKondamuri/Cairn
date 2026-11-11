@@ -33,9 +33,18 @@ def create_app(
         MAX_CONTENT_LENGTH=250 * 1024 * 1024,
         JSON_SORT_KEYS=True,
         API_KEY=os.getenv("CAIRN_API_KEY", ""),
-        REQUIRE_API_AUTH=os.getenv("CAIRN_REQUIRE_API_AUTH", "false").lower() == "true",
-        LOCAL_ACCESS=os.getenv("CAIRN_ACCESS_MODE", "open").lower() not in ("restricted",),
+        CHAT_BASE_URL=os.getenv("CAIRN_CHAT_BASE_URL", ""),
+        CHAT_MODEL=os.getenv("CAIRN_CHAT_MODEL", ""),
+        CHAT_API_KEY=os.getenv("CAIRN_CHAT_API_KEY", ""),
+        INVITED_IDENTITIES=os.getenv("CAIRN_INVITED_IDENTITIES", ""),
+        LOCAL_ACCESS=os.getenv("CAIRN_ACCESS_MODE", "hosted") == "local",
         ADMIN_IDENTITIES=os.getenv("CAIRN_ADMIN_IDENTITIES", ""),
+        PASSWORD_AUTH=os.getenv("CAIRN_PASSWORD_AUTH", "true").lower() in ("1", "true", "yes"),
+        FEATURE_APPLICATION_AUDIT=os.getenv("CAIRN_FEATURE_APPLICATION_AUDIT", "false").lower() in ("1", "true", "yes"),
+        FEATURE_CLAIM_REVIEW=os.getenv("CAIRN_FEATURE_CLAIM_REVIEW", "true").lower() in ("1", "true", "yes"),
+        CAPABILITY_LOCAL_SCANNER=os.getenv("CAIRN_LOCAL_SCANNER_ENABLED", "false").lower() in ("1", "true", "yes"),
+        CAPABILITY_CLOUD_ISOLATION=bool(os.getenv("CELESTO_API_TOKEN", "").strip()),
+        CAPABILITY_GITHUB_APP=bool(os.getenv("GITHUB_APP_ID", "").strip()),
         API_RATE_LIMIT=int(os.getenv("CAIRN_API_RATE_LIMIT", "60")),
         API_RATE_WINDOW_S=float(os.getenv("CAIRN_API_RATE_WINDOW_S", "60")),
     )
@@ -49,7 +58,7 @@ def create_app(
     )
     app.extensions["api_guard"] = ApiRequestGuard(
         api_key=str(app.config["API_KEY"]),
-        require_auth=bool(app.config["REQUIRE_API_AUTH"] or app.config["API_KEY"]),
+        require_auth=True,
         rate_limit=int(app.config["API_RATE_LIMIT"]),
         window_s=float(app.config["API_RATE_WINDOW_S"]),
     )
