@@ -15,6 +15,28 @@ class ReportValidationError(ValueError):
 SANDBOX_NAME = re.compile(r"^sbx-[a-z0-9]{8,}$")
 
 
+def verdict_summary(rows: Iterable[Mapping[str, Any]]) -> str:
+    counts = dict.fromkeys(("TP", "FP", "FN", "TN"), 0)
+    unresolved = fallback = 0
+    for row in rows:
+        verdict = row.get("verdict")
+        truth = row.get("truth")
+        if row.get("success") is not True:
+            unresolved += 1
+            continue
+        finding = row.get("finding") or {}
+        fallback += finding.get("controller_fallback") is True
+        if truth not in ("vulnerable", "patched") or verdict not in ("verified", "not_reproduced"):
+            unresolved += 1
+            continue
+        key = ("TP" if truth == "vulnerable" else "FP") if verdict == "verified" else (
+            "FN" if truth == "vulnerable" else "TN"
+        )
+        counts[key] += 1
+    matrix = ", ".join(f"{key}={count}" for key, count in counts.items())
+    return f"{matrix}. Runs without a scored verdict: {unresolved}. Completed controller fallback runs: {fallback}."
+
+
 def _number(value: Any, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ReportValidationError(f"{field} must be a number")
