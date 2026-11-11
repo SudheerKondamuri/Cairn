@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .audit import DECISIONS, EXECUTION_TARGET
-from .metrics import ReportValidationError, SANDBOX_NAME, validate_reliability_report
+from .metrics import ReportValidationError, SANDBOX_NAME, validate_reliability_report, verdict_summary
 
 
 CAPABILITY_IDS = {
@@ -180,6 +180,14 @@ def validate_submission_reports(root: str | Path, *, require_live: bool = False)
         raise ReportValidationError("postmortem is missing")
     if require_live and len((root / "reports/postmortem.md").read_text(encoding="utf-8")) < 200:
         raise ReportValidationError("postmortem is too short")
+    if require_live:
+        rows = [_json(path) for path in sorted((root / "reports/live").glob("*.json"))]
+        if len(rows) != reliability["run_count"]:
+            raise ReportValidationError("retained case count disagrees with the reliability report")
+        summary = verdict_summary(rows)
+        for path in ("reports/postmortem.md", "README.md"):
+            if summary not in (root / path).read_text(encoding="utf-8"):
+                raise ReportValidationError(f"{path} verdict summary disagrees with retained cases")
     validate_containment(_json(root / "reports/containment.json"), root)
     validate_failure_policy(_json(root / "reports/failure_policy.json"), root)
     validate_concurrency(_json(root / "reports/concurrency.json"))
