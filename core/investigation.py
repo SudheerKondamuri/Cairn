@@ -15,6 +15,8 @@ SUBJECT_TYPES = frozenset({"http_app", "package_harness"})
 RUNTIMES = frozenset({"python", "node", "go"})
 DEPENDENCY_MODES = frozenset({"offline", "controlled_network", "prebuilt"})
 _RELATIVE_PATH = re.compile(r"^[^\\\x00]+$")
+_REPOSITORY = re.compile(r"^[\w.-]+/[\w.-]+$")
+_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,9 @@ class InvestigationSpec:
     dependency_mode: str = "offline"
     allow_network_during_install: bool = False
     allow_install_scripts: bool = False
+    repository: str | None = None
+    commit: str | None = None
+    ref: str | None = None
 
     @classmethod
     def from_mapping(cls, value: object) -> "InvestigationSpec":
@@ -48,6 +53,9 @@ class InvestigationSpec:
             "dependency_mode",
             "allow_network_during_install",
             "allow_install_scripts",
+            "repository",
+            "commit",
+            "ref",
         }
         unknown = set(value) - allowed
         if unknown:
@@ -84,6 +92,9 @@ class InvestigationSpec:
             raise InvestigationSpecError(
                 "controlled_network requires allow_network_during_install=true"
             )
+        repository = _optional_repository(value.get("repository"))
+        commit = _optional_commit(value.get("commit"))
+        ref = _optional_ref(value.get("ref"))
 
         return cls(
             subject_type=subject_type,
@@ -96,10 +107,17 @@ class InvestigationSpec:
             dependency_mode=dependency_mode,
             allow_network_during_install=allow_network,
             allow_install_scripts=allow_scripts,
+            repository=repository,
+            commit=commit,
+            ref=ref,
         )
 
     def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        for key in ("repository", "commit", "ref"):
+            if data[key] is None:
+                data.pop(key)
+        return data
 
 
 def _choice(value: object, field: str, allowed: set[str] | frozenset[str]) -> str:
@@ -137,3 +155,29 @@ def _working_directory(value: object) -> str:
     if value.startswith("/") or any(part == ".." for part in value.split("/")):
         raise InvestigationSpecError("working_directory must stay inside the source bundle")
     return value.rstrip("/") or "."
+
+
+def _optional_repository(value: object) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or len(value) > 200 or not _REPOSITORY.fullmatch(value):
+        raise InvestigationSpecError("repository must be owner/name")
+    return value
+
+
+def _optional_commit(value: object) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not _COMMIT_SHA.fullmatch(value):
+        raise InvestigationSpecError("commit must be a 40-character hexadecimal SHA")
+    return value
+
+
+def _optional_ref(value: object) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or len(value) > 200 or "\x00" in value or value.startswith("/"):
+        raise InvestigationSpecError("ref must be a non-empty relative reference")
+    if any(part in {"", ".", ".."} for part in value.replace("\\", "/").split("/")):
+        raise InvestigationSpecError("ref contains an unsafe path component")
+    return value
