@@ -1,12 +1,67 @@
 """Account-isolated web jobs. Every operation owns its database connection."""
 from __future__ import annotations
+
+import copy
 import hashlib
+import hmac
 import json
+import os
 import secrets
 import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+
 import psycopg
+
+from core.comparison import compare_audits
+from core.redaction import redact_structure
+from core.result_dispatch import UnsupportedReportSchemaError, normalize_result
+
 from .allowances import AdmissionDenied, reserve, transition
+
+VALID_JOB_KINDS = frozenset(
+    {"legacy_verification", "revision_review", "application_audit", "claim_review"}
+)
+VALID_STAGES = frozenset({"validating", "analyzing", "publishing"})
+
+_SCRYPT_N = 16384
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+
+
+def _hash_password(password: str, *, salt: bytes | None = None) -> str:
+    salt_bytes = salt if salt is not None else secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt_bytes,
+        n=_SCRYPT_N,
+        r=_SCRYPT_R,
+        p=_SCRYPT_P,
+        dklen=32,
+    )
+    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt_bytes.hex()}${digest.hex()}"
+
+
+_DUMMY_PASSWORD_HASH = _hash_password("cairn-dummy-timing-guard", salt=b"0123456789abcdef")
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        scheme, n_s, r_s, p_s, salt_hex, key_hex = stored_hash.split("$", 5)
+        if scheme != "scrypt":
+            return False
+        derived = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=bytes.fromhex(salt_hex),
+            n=int(n_s),
+            r=int(r_s),
+            p=int(p_s),
+            dklen=len(bytes.fromhex(key_hex)),
+        )
+        return hmac.compare_digest(derived.hex(), key_hex)
+    except Exception:
+        return False
 
 
 def token_hash(value):
@@ -29,189 +84,1268 @@ class WebStore:
             with self.lock:
                 if not self.ready:
                     with psycopg.connect(self.dsn, connect_timeout=5) as db:
-                        db.execute('SELECT pg_advisory_xact_lock(43821790)')
-                        db.execute((Path(__file__).resolve().parents[1] / 'migrations/001_accounts.sql').read_text())
+                        db.execute("SELECT pg_advisory_xact_lock(43821790)")
+                        for migration in sorted(
+                            (Path(__file__).resolve().parents[1] / "migrations").glob("*.sql")
+                        ):
+                            db.execute(migration.read_text())
                     self.ready = True
         return psycopg.connect(self.dsn, connect_timeout=5)
 
     def local_account(self):
         # Dedicated local owner: never impersonate a Google or GitHub identity.
         with self.connect() as db:
-            db.execute("INSERT INTO cairn_accounts(account_id, run_limit) VALUES ('acct-local', 999999) ON CONFLICT (account_id) DO UPDATE SET run_limit=999999, suspended=FALSE")
-            row = record(db.execute("SELECT account_id,run_limit FROM cairn_accounts WHERE account_id='acct-local'"))
-            row['identities'] = ['local:owner']
+            db.execute(
+                "INSERT INTO cairn_accounts(account_id, run_limit) VALUES ('acct-local', 999999) ON CONFLICT (account_id) DO UPDATE SET run_limit=999999, suspended=FALSE"
+            )
+            row = record(
+                db.execute(
+                    "SELECT account_id,run_limit FROM cairn_accounts WHERE account_id='acct-local'"
+                )
+            )
+            row["identities"] = ["local:owner"]
             return row
 
-    def login(self, provider, subject):
+    def login(self, provider, subject, *, allowed=None):
         token = secrets.token_urlsafe(32)
+        t_hash = token_hash(token)
+        session_id = "ses-" + secrets.token_hex(12)
         with self.connect() as db:
-            db.execute('SELECT pg_advisory_xact_lock(43821791)')
-            row = db.execute('SELECT account_id FROM cairn_identities WHERE provider=%s AND subject=%s', (provider, subject)).fetchone()
-            account = row[0] if row else 'acct-' + secrets.token_hex(16)
+            db.execute("SELECT pg_advisory_xact_lock(43821791)")
+            row = db.execute(
+                "SELECT account_id FROM cairn_identities WHERE provider=%s AND subject=%s",
+                (provider, subject),
+            ).fetchone()
+            account = row[0] if row else "acct-" + secrets.token_hex(16)
+            if not row and allowed and f"{provider}:{subject}" not in allowed:
+                raise AdmissionDenied("account_unavailable")
             if not row:
-                db.execute('INSERT INTO cairn_accounts(account_id) VALUES (%s)', (account,))
-                db.execute('INSERT INTO cairn_identities(provider,subject,account_id) VALUES (%s,%s,%s)', (provider, subject, account))
-            if db.execute('SELECT suspended FROM cairn_accounts WHERE account_id=%s', (account,)).fetchone()[0]:
-                raise AdmissionDenied('account_unavailable')
+                db.execute("INSERT INTO cairn_accounts(account_id) VALUES (%s)", (account,))
+                db.execute(
+                    "INSERT INTO cairn_identities(provider,subject,account_id) VALUES (%s,%s,%s)",
+                    (provider, subject, account),
+                )
+            if db.execute(
+                "SELECT suspended FROM cairn_accounts WHERE account_id=%s", (account,)
+            ).fetchone()[0]:
+                raise AdmissionDenied("account_unavailable")
             db.execute("DELETE FROM cairn_sessions WHERE expires_at < now()")
-            db.execute("INSERT INTO cairn_sessions(token_hash,account_id,expires_at) VALUES (%s,%s,now()+interval '8 hours')", (token_hash(token), account))
+            db.execute(
+                """INSERT INTO cairn_sessions(token_hash,session_id,account_id,expires_at,last_active_at)
+                   VALUES (%s,%s,%s,now()+interval '8 hours',now())""",
+                (t_hash, session_id, account),
+            )
         return token
+
+    def register_credentials(self, email, password, *, display_name="", allowed=None):
+        norm_email = email.strip().lower()
+        pw_hash = _hash_password(password)
+        token = secrets.token_urlsafe(32)
+        t_hash = token_hash(token)
+        session_id = "ses-" + secrets.token_hex(12)
+        with self.connect() as db:
+            db.execute("SELECT pg_advisory_xact_lock(43821791)")
+            existing = db.execute(
+                "SELECT account_id FROM cairn_credentials WHERE email=%s",
+                (norm_email,),
+            ).fetchone()
+            if existing:
+                raise AdmissionDenied("email_registered")
+            if allowed and f"email:{norm_email}" not in allowed:
+                raise AdmissionDenied("account_unavailable")
+            account = "acct-" + secrets.token_hex(16)
+            db.execute("INSERT INTO cairn_accounts(account_id) VALUES (%s)", (account,))
+            db.execute(
+                """INSERT INTO cairn_credentials(email, display_name, password_hash, account_id)
+                   VALUES (%s,%s,%s,%s)""",
+                (norm_email, display_name.strip()[:80], pw_hash, account),
+            )
+            db.execute("DELETE FROM cairn_sessions WHERE expires_at < now()")
+            db.execute(
+                """INSERT INTO cairn_sessions(token_hash,session_id,account_id,expires_at,last_active_at)
+                   VALUES (%s,%s,%s,now()+interval '8 hours',now())""",
+                (t_hash, session_id, account),
+            )
+        return token, account
+
+    def login_credentials(self, email, password):
+        norm_email = email.strip().lower()
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT c.account_id, c.password_hash, a.suspended
+                   FROM cairn_credentials c
+                   JOIN cairn_accounts a USING (account_id)
+                   WHERE c.email=%s""",
+                (norm_email,),
+            ).fetchone()
+            stored_hash = row[1] if row else _DUMMY_PASSWORD_HASH
+            if not _verify_password(password, stored_hash) or not row:
+                raise AdmissionDenied("invalid_credentials")
+            if row[2]:
+                raise AdmissionDenied("account_unavailable")
+            account = row[0]
+            token = secrets.token_urlsafe(32)
+            t_hash = token_hash(token)
+            session_id = "ses-" + secrets.token_hex(12)
+            db.execute("DELETE FROM cairn_sessions WHERE expires_at < now()")
+            db.execute(
+                """INSERT INTO cairn_sessions(token_hash,session_id,account_id,expires_at,last_active_at)
+                   VALUES (%s,%s,%s,now()+interval '8 hours',now())""",
+                (t_hash, session_id, account),
+            )
+        return token, account
+
+    def link_identity(self, account, provider, subject):
+        with self.connect() as db:
+            db.execute("SELECT pg_advisory_xact_lock(43821791)")
+            db.execute(
+                "INSERT INTO cairn_identities(provider,subject,account_id) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+                (provider, subject, account),
+            )
+            owner = db.execute(
+                "SELECT account_id FROM cairn_identities WHERE provider=%s AND subject=%s",
+                (provider, subject),
+            ).fetchone()
+            if owner[0] != account:
+                raise AdmissionDenied("identity_already_linked")
 
     def identity(self, token):
         if not token or len(token) > 128:
             return None
         with self.connect() as db:
-            row = record(db.execute('SELECT a.account_id, a.run_limit FROM cairn_sessions s JOIN cairn_accounts a USING(account_id) WHERE s.token_hash=%s AND s.expires_at>now() AND NOT a.suspended', (token_hash(token),)))
+            row = record(
+                db.execute(
+                    """UPDATE cairn_sessions s
+                       SET last_active_at=now()
+                       FROM cairn_accounts a
+                       WHERE s.account_id=a.account_id
+                         AND s.token_hash=%s
+                         AND s.expires_at>now()
+                         AND s.revoked_at IS NULL
+                         AND NOT a.suspended
+                       RETURNING a.account_id, a.run_limit, s.session_id, s.created_at AS session_created_at""",
+                    (token_hash(token),),
+                )
+            )
             if row:
-                row['identities'] = [f'{p}:{s}' for p,s in db.execute('SELECT provider,subject FROM cairn_identities WHERE account_id=%s',(row['account_id'],)).fetchall()]
+                oauth_ids = [
+                    f"{p}:{s}"
+                    for p, s in db.execute(
+                        "SELECT provider,subject FROM cairn_identities WHERE account_id=%s",
+                        (row["account_id"],),
+                    ).fetchall()
+                ]
+                cred_rows = db.execute(
+                    "SELECT email, display_name FROM cairn_credentials WHERE account_id=%s ORDER BY created_at ASC",
+                    (row["account_id"],),
+                ).fetchall()
+                email_ids = [f"email:{em}" for em, _ in cred_rows]
+                row["identities"] = email_ids + oauth_ids
+                if cred_rows and cred_rows[0][1]:
+                    row["display_name"] = cred_rows[0][1]
             return row
 
     def logout(self, token):
+        if not token:
+            return
         with self.connect() as db:
-            db.execute('DELETE FROM cairn_sessions WHERE token_hash=%s', (token_hash(token),))
+            db.execute(
+                "UPDATE cairn_sessions SET revoked_at=now() WHERE token_hash=%s AND revoked_at IS NULL",
+                (token_hash(token),),
+            )
+
+    def list_sessions(self, account, *, current_token=None):
+        current_hash = token_hash(current_token) if current_token else None
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT COALESCE(session_id, substr(token_hash, 1, 16)) AS session_id,
+                          created_at, last_active_at, expires_at, revoked_at,
+                          token_hash = %s AS current
+                   FROM cairn_sessions
+                   WHERE account_id=%s AND expires_at>now() AND revoked_at IS NULL
+                   ORDER BY created_at DESC""",
+                (current_hash, account),
+            )
+            return [dict(zip([c.name for c in rows.description], r)) for r in rows.fetchall()]
+
+    def revoke_session(self, account, session_id):
+        with self.connect() as db:
+            cur = db.execute(
+                """UPDATE cairn_sessions
+                   SET revoked_at=now()
+                   WHERE account_id=%s AND COALESCE(session_id, substr(token_hash, 1, 16))=%s AND revoked_at IS NULL""",
+                (account, session_id),
+            )
+            return cur.rowcount == 1
+
+    def revoke_other_sessions(self, account, current_token):
+        current_hash = token_hash(current_token) if current_token else ""
+        with self.connect() as db:
+            cur = db.execute(
+                """UPDATE cairn_sessions
+                   SET revoked_at=now()
+                   WHERE account_id=%s AND token_hash<>%s AND revoked_at IS NULL""",
+                (account, current_hash),
+            )
+            return cur.rowcount
 
     def allowance(self, account):
         with self.connect() as db:
-            total, used = db.execute("SELECT count(*),count(*) FILTER (WHERE account_id=%s) FROM cairn_reservations WHERE state <> 'released'",(account,)).fetchone()
-            limit, paused = db.execute('SELECT run_limit,paused FROM cairn_trial WHERE singleton').fetchone()
-            if account == 'acct-local':
-                return dict(limit=None, used=used, remaining=None, trial_remaining=None, paused=False, request_pending=False, unlimited=True)
-            personal = db.execute('SELECT run_limit FROM cairn_accounts WHERE account_id=%s',(account,)).fetchone()[0]
-            pending = db.execute('SELECT 1 FROM cairn_allowance_requests WHERE account_id=%s',(account,)).fetchone()
-            return dict(limit=personal, used=used, remaining=max(0,personal-used), trial_remaining=max(0,limit-total), paused=paused, request_pending=bool(pending), unlimited=False)
+            total, used = db.execute(
+                "SELECT count(*),count(*) FILTER (WHERE account_id=%s) FROM cairn_reservations WHERE state <> 'released'",
+                (account,),
+            ).fetchone()
+            limit, paused = db.execute("SELECT run_limit,paused FROM cairn_trial WHERE singleton").fetchone()
+            if account == "acct-local":
+                return dict(
+                    limit=None,
+                    used=used,
+                    remaining=None,
+                    trial_remaining=None,
+                    paused=False,
+                    request_pending=False,
+                    unlimited=True,
+                )
+            personal = db.execute(
+                "SELECT run_limit FROM cairn_accounts WHERE account_id=%s", (account,)
+            ).fetchone()[0]
+            pending = db.execute(
+                "SELECT 1 FROM cairn_allowance_requests WHERE account_id=%s", (account,)
+            ).fetchone()
+            return dict(
+                limit=personal,
+                used=used,
+                remaining=max(0, personal - used),
+                trial_remaining=max(0, limit - total),
+                paused=paused,
+                request_pending=bool(pending),
+                unlimited=False,
+            )
 
-    def submit(self, account, key, digest, report, manifest, source):
+    def submit(
+        self,
+        account,
+        key,
+        digest,
+        report,
+        manifest,
+        source,
+        *,
+        job_kind="legacy_verification",
+        workflow="verification",
+        request_id=None,
+        archive_sha256=None,
+        source_digest=None,
+        source_digest_version=None,
+        source_revision=None,
+        initial_event="Accepted and queued.",
+    ):
+        if job_kind not in VALID_JOB_KINDS:
+            raise ValueError(f"Invalid job kind: {job_kind!r}")
+        if workflow not in ("verification", "audit"):
+            raise ValueError(f"Invalid workflow: {workflow!r}")
         with self.connect() as db:
-            job_id, created = reserve(db.cursor(), account_id=account, idempotency_key=key, request_digest=digest)
+            job_id, created = reserve(
+                db.cursor(), account_id=account, idempotency_key=key, request_digest=digest
+            )
             if created:
-                db.execute('INSERT INTO cairn_web_jobs(investigation_id,account_id,report,manifest,source_path) VALUES (%s,%s,%s,%s::jsonb,%s)',(job_id,account,report,json.dumps(manifest),source))
-                db.execute('INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)',(job_id,'Accepted and queued for an isolated Celesto investigation.'))
+                db.execute(
+                    """INSERT INTO cairn_web_jobs(
+                           investigation_id, account_id, report, manifest, source_path,
+                           job_kind, workflow, request_id, archive_sha256, source_digest, source_digest_version
+                       ) VALUES (%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s)""",
+                    (
+                        job_id,
+                        account,
+                        report,
+                        json.dumps(manifest),
+                        source,
+                        job_kind,
+                        workflow,
+                        request_id,
+                        archive_sha256,
+                        source_digest,
+                        source_digest_version,
+                    ),
+                )
+                if source_revision:
+                    rev_id = source_revision.get("source_revision_id") or ("srev-" + secrets.token_hex(12))
+                    db.execute(
+                        """INSERT INTO cairn_source_revisions(
+                               source_revision_id, investigation_id, account_id, source_kind,
+                               project_key, repository_id, display_name, submitted_ref, resolved_sha,
+                               content_digest, digest_version, archive_sha256, adapter_version
+                           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (
+                            rev_id,
+                            job_id,
+                            account,
+                            source_revision["source_kind"],
+                            source_revision["project_key"],
+                            source_revision.get("repository_id"),
+                            source_revision["display_name"],
+                            source_revision.get("submitted_ref"),
+                            source_revision.get("resolved_sha"),
+                            source_revision.get("content_digest"),
+                            source_revision.get("digest_version"),
+                            source_revision.get("archive_sha256"),
+                            source_revision.get("adapter_version", "1"),
+                        ),
+                    )
+                event_msg = (
+                    "Accepted and queued for an isolated Celesto investigation."
+                    if job_kind == "legacy_verification"
+                    else initial_event
+                )
+                db.execute(
+                    "INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)",
+                    (job_id, event_msg),
+                )
             return job_id, created
 
-    def history(self, account, query='', status='', cursor=''):
+    def save_review(self, account, key, digest, result):
+        norm = normalize_result(result)
         with self.connect() as db:
-            rows = db.execute("""SELECT investigation_id,status,result->>'verdict' AS verdict,created_at,updated_at,
-                manifest->>'runtime' AS runtime,manifest->>'subject_type' AS subject_type,
-                left(split_part(report,E'\n',1),120) AS title FROM cairn_web_jobs
-                WHERE account_id=%s AND NOT deleted AND expires_at>now()
-                AND (%s='' OR report ILIKE %s OR investigation_id ILIKE %s)
-                AND (%s='' OR status=%s)
-                AND (%s='' OR (created_at,investigation_id) < (SELECT created_at,investigation_id FROM cairn_web_jobs WHERE investigation_id=%s AND account_id=%s))
-                ORDER BY created_at DESC,investigation_id DESC LIMIT 26""",(account,query,'%'+query+'%','%'+query+'%',status,status,cursor,cursor,account))
-            items = [dict(zip([c.name for c in rows.description],row)) for row in rows.fetchall()]
-            return dict(items=items[:25],next_cursor=items[24]['investigation_id'] if len(items)>25 else None)
+            job, created = reserve(
+                db.cursor(), account_id=account, idempotency_key=key, request_digest=digest
+            )
+            if created:
+                manifest = {k: result[k] for k in ("repository", "commit", "kind") if k in result}
+                job_kind = "claim_review" if norm["kind"] == "claim_review" else "revision_review"
+                db.execute(
+                    """INSERT INTO cairn_web_jobs(
+                           investigation_id,account_id,report,manifest,source_path,status,result,
+                           job_kind,workflow,result_kind,result_schema_version
+                       ) VALUES (%s,%s,%s,%s::jsonb,'','completed',%s::jsonb,%s,'verification',%s,%s)""",
+                    (
+                        job,
+                        account,
+                        result.get("claim") if isinstance(result.get("claim"), str) else str(result.get("summary") or "Verification report"),
+                        json.dumps(manifest),
+                        json.dumps(result),
+                        job_kind,
+                        norm["kind"],
+                        norm["schema_version"],
+                    ),
+                )
+                transition(db.cursor(), job, "start")
+                transition(db.cursor(), job, "finish")
+            return job, created
+
+    def history(self, account, query="", status="", cursor="", workflow=""):
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT investigation_id,status,job_kind,workflow,
+                          COALESCE(result->>'verdict', result->'coverage'->>'outcome') AS verdict,
+                          created_at,updated_at,
+                          manifest->>'repository' AS repository,
+                          COALESCE(manifest->>'commit', manifest->>'resolved_sha') AS commit,
+                          manifest->>'runtime' AS runtime,manifest->>'subject_type' AS subject_type,
+                          source_digest, left(split_part(report,E'\n',1),120) AS title
+                   FROM cairn_web_jobs
+                   WHERE account_id=%s AND NOT deleted AND expires_at>now()
+                     AND (%s='' OR report ILIKE %s OR investigation_id ILIKE %s OR COALESCE(manifest->>'repository','') ILIKE %s)
+                     AND (%s='' OR status=%s)
+                     AND (%s='' OR workflow=%s)
+                     AND (%s='' OR (created_at,investigation_id) < (SELECT created_at,investigation_id FROM cairn_web_jobs WHERE investigation_id=%s AND account_id=%s))
+                   ORDER BY created_at DESC,investigation_id DESC LIMIT 26""",
+                (
+                    account,
+                    query,
+                    "%" + query + "%",
+                    "%" + query + "%",
+                    "%" + query + "%",
+                    status,
+                    status,
+                    workflow,
+                    workflow,
+                    cursor,
+                    cursor,
+                    account,
+                ),
+            )
+            items = [dict(zip([c.name for c in rows.description], row)) for row in rows.fetchall()]
+            return dict(items=items[:25], next_cursor=items[24]["investigation_id"] if len(items) > 25 else None)
 
     def get(self, account, job_id):
         with self.connect() as db:
-            job = record(db.execute('SELECT investigation_id,status,report,manifest,result,error,created_at,updated_at,cancel_requested,expires_at,share_hash IS NOT NULL AS shared FROM cairn_web_jobs WHERE account_id=%s AND investigation_id=%s AND NOT deleted AND expires_at>now()', (account,job_id)))
+            job = record(
+                db.execute(
+                    """SELECT investigation_id,status,job_kind,workflow,stage_name,request_id,
+                              report,manifest,result,result_kind,result_schema_version,error,
+                              source_digest,source_digest_version,archive_sha256,
+                              created_at,updated_at,cancel_requested,expires_at,
+                              share_hash IS NOT NULL AS shared
+                       FROM cairn_web_jobs
+                       WHERE account_id=%s AND investigation_id=%s AND NOT deleted AND expires_at>now()""",
+                    (account, job_id),
+                )
+            )
             if job:
-                rows = db.execute('SELECT message,created_at FROM cairn_job_events WHERE investigation_id=%s ORDER BY event_id LIMIT 500',(job_id,))
-                job['events'] = [dict(message=m,created_at=t) for m,t in rows.fetchall()]
+                rows = db.execute(
+                    "SELECT message,stage,created_at FROM cairn_job_events WHERE investigation_id=%s ORDER BY event_id LIMIT 500",
+                    (job_id,),
+                )
+                job["events"] = [dict(message=m, stage=s, created_at=t) for m, s, t in rows.fetchall()]
+                if job.get("status") == "completed" and isinstance(job.get("result"), dict):
+                    job["share_preview"] = redact_structure(copy.deepcopy(job["result"]))
+                    job["share_policy_version"] = 1
             return job
+
+    def conversation(self, account, job_id):
+        with self.connect() as db:
+            owned = db.execute(
+                """SELECT result FROM cairn_web_jobs WHERE account_id=%s AND investigation_id=%s
+                   AND NOT deleted AND expires_at>now() FOR SHARE""",
+                (account, job_id),
+            ).fetchone()
+            if not owned:
+                raise AdmissionDenied("not_found")
+            if not owned[0]:
+                raise AdmissionDenied("report_not_ready")
+            rows = db.execute(
+                """SELECT position, request_id::text, question, answer FROM cairn_report_turns
+                   WHERE investigation_id=%s ORDER BY position""",
+                (job_id,),
+            )
+            turns = [dict(zip(("position", "request_id", "question", "answer"), row)) for row in rows]
+            return owned[0], turns
+
+    def append_turn(self, account, job_id, position, request_id, question, answer, *, scope_key=None):
+        with self.connect() as db:
+            owned = db.execute(
+                """SELECT 1 FROM cairn_web_jobs WHERE account_id=%s AND investigation_id=%s
+                   AND status IN ('failed','completed') AND result IS NOT NULL AND NOT deleted AND expires_at>now() FOR UPDATE""",
+                (account, job_id),
+            ).fetchone()
+            if not owned:
+                raise AdmissionDenied("not_found")
+            existing = db.execute(
+                """SELECT question,answer FROM cairn_report_turns
+                   WHERE investigation_id=%s AND request_id=%s""",
+                (job_id, request_id),
+            ).fetchone()
+            if existing:
+                if existing[0] != question or existing[1].get("mode") != answer.get("mode"):
+                    raise AdmissionDenied("idempotency_conflict")
+                if scope_key and existing[1].get("_scope_key") and existing[1].get("_scope_key") != scope_key:
+                    raise AdmissionDenied("idempotency_conflict")
+                return existing[1]
+            count = db.execute(
+                "SELECT count(*) FROM cairn_report_turns WHERE investigation_id=%s", (job_id,)
+            ).fetchone()[0]
+            if count >= 100 or count != position - 1:
+                raise AdmissionDenied("conversation_changed_or_full")
+            persisted = dict(answer)
+            if scope_key:
+                persisted["_scope_key"] = scope_key
+            db.execute(
+                """INSERT INTO cairn_report_turns(investigation_id,position,request_id,question,answer)
+                   VALUES (%s,%s,%s,%s,%s::jsonb)""",
+                (job_id, position, request_id, question, json.dumps(persisted)),
+            )
+            return persisted
 
     def action(self, account, job_id, action):
         with self.connect() as db:
-            job = record(db.execute('SELECT * FROM cairn_web_jobs WHERE account_id=%s AND investigation_id=%s AND NOT deleted AND expires_at>now() FOR UPDATE',(account,job_id)))
+            job = record(
+                db.execute(
+                    "SELECT * FROM cairn_web_jobs WHERE account_id=%s AND investigation_id=%s AND NOT deleted AND expires_at>now() FOR UPDATE",
+                    (account, job_id),
+                )
+            )
             if not job:
-                raise AdmissionDenied('not_found')
-            if action == 'cancel':
-                if job['status'] in ('queued', 'running'):
-                    db.execute("UPDATE cairn_web_jobs SET status='cancelled',cancel_requested=TRUE,updated_at=now() WHERE investigation_id=%s",(job_id,))
-                    if not transition(db.cursor(),job_id,'finish'):
-                        transition(db.cursor(),job_id,'release_before_execution')
-                    db.execute("INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)",(job_id,'Investigation cancelled by operator.'))
+                raise AdmissionDenied("not_found")
+            if action == "cancel":
+                if job["status"] in ("queued", "running"):
+                    db.execute(
+                        "UPDATE cairn_web_jobs SET status='cancelled',cancel_requested=TRUE,lease_token=NULL,lease_expires_at=NULL,updated_at=now() WHERE investigation_id=%s",
+                        (job_id,),
+                    )
+                    if not transition(db.cursor(), job_id, "finish"):
+                        transition(db.cursor(), job_id, "release_before_execution")
+                    db.execute(
+                        "INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)",
+                        (job_id, "Investigation cancelled by operator."),
+                    )
                 else:
-                    raise AdmissionDenied('already_finished')
-            elif action == 'delete':
-                if job['status'] in ('queued','running'):
-                    raise AdmissionDenied('cancel_first')
-                db.execute("UPDATE cairn_web_jobs SET deleted=TRUE,share_hash=NULL,report='',manifest='{}',result=NULL,error=NULL WHERE investigation_id=%s",(job_id,))
-                db.execute('DELETE FROM cairn_job_events WHERE investigation_id=%s',(job_id,))
-            elif action == 'share':
-                if job['status'] != 'completed' or not job['result']:
-                    raise AdmissionDenied('report_not_ready')
+                    raise AdmissionDenied("already_finished")
+            elif action == "delete":
+                if job["status"] in ("queued", "running"):
+                    raise AdmissionDenied("cancel_first")
+                db.execute(
+                    "UPDATE cairn_web_jobs SET deleted=TRUE,share_hash=NULL,report='',manifest='{}',result=NULL,error=NULL WHERE investigation_id=%s",
+                    (job_id,),
+                )
+                db.execute("UPDATE cairn_shares SET revoked_at=now() WHERE investigation_id=%s AND revoked_at IS NULL", (job_id,))
+                db.execute("DELETE FROM cairn_job_events WHERE investigation_id=%s", (job_id,))
+                db.execute("DELETE FROM cairn_report_turns WHERE investigation_id=%s", (job_id,))
+            elif action == "share":
+                if job["status"] != "completed" or not job["result"]:
+                    raise AdmissionDenied("report_not_ready")
                 token = secrets.token_urlsafe(32)
-                db.execute('UPDATE cairn_web_jobs SET share_hash=%s WHERE investigation_id=%s',(token_hash(token),job_id))
-                return dict(token=token)
-            elif action == 'revoke':
-                db.execute('UPDATE cairn_web_jobs SET share_hash=NULL WHERE investigation_id=%s',(job_id,))
+                t_hash = token_hash(token)
+                projection = redact_structure(copy.deepcopy(job["result"]))
+                share_id = "shr-" + secrets.token_hex(12)
+                db.execute(
+                    "UPDATE cairn_shares SET revoked_at=now() WHERE investigation_id=%s AND revoked_at IS NULL",
+                    (job_id,),
+                )
+                db.execute(
+                    """INSERT INTO cairn_shares(share_id, token_hash, investigation_id, account_id, policy_version, projection, expires_at)
+                       VALUES (%s,%s,%s,%s,1,%s::jsonb,%s)""",
+                    (share_id, t_hash, job_id, account, json.dumps(projection), job["expires_at"]),
+                )
+                db.execute(
+                    "UPDATE cairn_web_jobs SET share_hash=%s WHERE investigation_id=%s",
+                    (t_hash, job_id),
+                )
+                return dict(
+                    token=token,
+                    expires_at=job["expires_at"],
+                    policy_version=1,
+                    projection=projection,
+                )
+            elif action == "revoke":
+                db.execute("UPDATE cairn_web_jobs SET share_hash=NULL WHERE investigation_id=%s", (job_id,))
+                db.execute("UPDATE cairn_shares SET revoked_at=now() WHERE investigation_id=%s AND revoked_at IS NULL", (job_id,))
             else:
-                raise AdmissionDenied('invalid_action')
+                raise AdmissionDenied("invalid_action")
             return dict(ok=True)
 
     def shared(self, token):
-        if len(token)>128:
+        if len(token) > 128:
             return None
+        t_hash = token_hash(token)
         with self.connect() as db:
-            row = db.execute('SELECT result FROM cairn_web_jobs WHERE share_hash=%s AND NOT deleted AND expires_at>now()', (token_hash(token),)).fetchone()
-            return row[0] if row else None
+            share_row = db.execute(
+                """SELECT s.projection FROM cairn_shares s
+                   JOIN cairn_web_jobs j USING (investigation_id)
+                   WHERE s.token_hash=%s AND s.revoked_at IS NULL AND s.expires_at>now()
+                     AND NOT j.deleted AND j.expires_at>now()""",
+                (t_hash,),
+            ).fetchone()
+            if share_row:
+                return share_row[0]
+            row = db.execute(
+                """SELECT j.result FROM cairn_web_jobs j
+                   WHERE j.share_hash=%s AND NOT j.deleted AND j.expires_at>now()""",
+                (t_hash,),
+            ).fetchone()
+            return redact_structure(copy.deepcopy(row[0])) if row and row[0] else None
 
     def request_allowance(self, account):
         with self.connect() as db:
-            db.execute('INSERT INTO cairn_allowance_requests(account_id) VALUES (%s) ON CONFLICT DO NOTHING',(account,))
+            db.execute("INSERT INTO cairn_allowance_requests(account_id) VALUES (%s) ON CONFLICT DO NOTHING", (account,))
 
     def admin(self):
         with self.connect() as db:
-            accounts = db.execute("SELECT a.account_id,a.suspended,a.run_limit,count(r.reservation_id) FILTER (WHERE r.state<>'released') AS used, EXISTS(SELECT 1 FROM cairn_allowance_requests q WHERE q.account_id=a.account_id) AS requested FROM cairn_accounts a LEFT JOIN cairn_reservations r USING(account_id) GROUP BY a.account_id ORDER BY a.created_at DESC LIMIT 200")
-            accounts = [dict(zip([c.name for c in accounts.description],r)) for r in accounts.fetchall()]
-            trial = record(db.execute('SELECT run_limit,paused FROM cairn_trial'))
-            jobs = db.execute('SELECT investigation_id,status,created_at,updated_at FROM cairn_web_jobs ORDER BY created_at DESC LIMIT 50')
-            jobs = [dict(zip([c.name for c in jobs.description],r)) for r in jobs.fetchall()]
-            return dict(accounts=accounts,trial=trial,jobs=jobs)
+            accounts = db.execute(
+                "SELECT a.account_id,a.suspended,a.run_limit,count(r.reservation_id) FILTER (WHERE r.state<>'released') AS used, EXISTS(SELECT 1 FROM cairn_allowance_requests q WHERE q.account_id=a.account_id) AS requested FROM cairn_accounts a LEFT JOIN cairn_reservations r USING(account_id) GROUP BY a.account_id ORDER BY a.created_at DESC LIMIT 200"
+            )
+            accounts = [dict(zip([c.name for c in accounts.description], r)) for r in accounts.fetchall()]
+            trial = record(db.execute("SELECT run_limit,paused FROM cairn_trial"))
+            jobs = db.execute(
+                "SELECT investigation_id,status,job_kind,workflow,created_at,updated_at FROM cairn_web_jobs ORDER BY created_at DESC LIMIT 50"
+            )
+            jobs = [dict(zip([c.name for c in jobs.description], r)) for r in jobs.fetchall()]
+            metrics = db.execute(
+                """SELECT
+                     count(*) FILTER (WHERE status='queued' AND NOT deleted AND expires_at>now()) AS queued_count,
+                     count(*) FILTER (WHERE status='running' AND NOT deleted AND expires_at>now()) AS running_count,
+                     count(*) FILTER (WHERE status='failed' AND NOT deleted AND updated_at > now() - interval '24 hours') AS failed_24h,
+                     EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status='queued' AND NOT deleted AND expires_at>now()))) AS oldest_queued_age_s,
+                     (SELECT count(*) FROM cairn_guest_cleanup) + (SELECT count(*) FROM cairn_deletion_receipts WHERE status='pending_purge') AS pending_cleanup_count
+                   FROM cairn_web_jobs"""
+            ).fetchone()
+            hb_path = Path(os.getenv("CAIRN_SCANNER_OUTPUT_DIR", "/scan/output")) / ".scanner-heartbeat"
+            scanner_hb_age = None
+            if hb_path.is_file():
+                try:
+                    scanner_hb_age = max(0, int(time.time() - hb_path.stat().st_mtime))
+                except OSError:
+                    scanner_hb_age = None
+            telemetry = {
+                "queued_count": int(metrics[0] or 0),
+                "running_count": int(metrics[1] or 0),
+                "failed_24h": int(metrics[2] or 0),
+                "oldest_queued_age_seconds": int(metrics[3]) if metrics[3] is not None else None,
+                "pending_cleanup_count": int(metrics[4] or 0),
+                "scanner_heartbeat_age_seconds": scanner_hb_age,
+            }
+            return dict(accounts=accounts, trial=trial, jobs=jobs, telemetry=telemetry)
 
     def admin_update(self, actor, body):
         with self.connect() as db:
-            if body.get('action') == 'trial' and type(body.get('paused')) is bool:
-                db.execute('UPDATE cairn_trial SET paused=%s WHERE singleton',(body['paused'],))
-            elif body.get('action') == 'account' and isinstance(body.get('account_id'),str) and type(body.get('run_limit')) is int and 0<=body['run_limit']<=100 and type(body.get('suspended')) is bool:
-                db.execute('UPDATE cairn_accounts SET run_limit=%s,suspended=%s WHERE account_id=%s',(body['run_limit'],body['suspended'],body['account_id']))
-                db.execute('DELETE FROM cairn_allowance_requests WHERE account_id=%s',(body['account_id'],))
+            if body.get("action") == "trial" and type(body.get("paused")) is bool:
+                db.execute("UPDATE cairn_trial SET paused=%s WHERE singleton", (body["paused"],))
+            elif (
+                body.get("action") == "account"
+                and isinstance(body.get("account_id"), str)
+                and type(body.get("run_limit")) is int
+                and 0 <= body["run_limit"] <= 100
+                and type(body.get("suspended")) is bool
+            ):
+                db.execute(
+                    "UPDATE cairn_accounts SET run_limit=%s,suspended=%s WHERE account_id=%s",
+                    (body["run_limit"], body["suspended"], body["account_id"]),
+                )
+                db.execute("DELETE FROM cairn_allowance_requests WHERE account_id=%s", (body["account_id"],))
             else:
-                raise AdmissionDenied('invalid_admin_action')
-            db.execute('INSERT INTO cairn_admin_audit(actor,action,details) VALUES (%s,%s,%s::jsonb)',(actor,body['action'],json.dumps(body)))
+                raise AdmissionDenied("invalid_admin_action")
+            db.execute(
+                "INSERT INTO cairn_admin_audit(actor,action,details) VALUES (%s,%s,%s::jsonb)",
+                (actor, body["action"], json.dumps(body)),
+            )
 
-    def claim(self):
+    def _fail_stalled_jobs(self, db, *, include_idle_timeout: bool = False):
+        condition = "(lease_expires_at IS NOT NULL AND lease_expires_at <= now()) OR expires_at <= now()"
+        if include_idle_timeout:
+            condition = f"({condition}) OR updated_at < now()-interval '30 minutes'"
+        stalled = db.execute(
+            f"""UPDATE cairn_web_jobs SET status='failed',
+                lease_token=NULL, lease_expires_at=NULL,
+                error='Worker stopped reporting progress. Cloud cleanup requires confirmation.',updated_at=now()
+                WHERE status='running' AND ({condition})
+                RETURNING investigation_id"""
+        )
+        for (job_id,) in stalled.fetchall():
+            if not transition(db.cursor(), job_id, "finish"):
+                transition(db.cursor(), job_id, "release_before_execution")
+            db.execute(
+                "INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)",
+                (job_id, "Worker lease expired or stalled; job marked failed."),
+            )
+
+    def claim(
+        self,
+        *,
+        worker_id=None,
+        lease_seconds=120,
+        allowed_kinds=("legacy_verification",),
+        max_running_per_deployment=None,
+        max_running_per_owner=None,
+    ):
+        kinds = [k for k in (allowed_kinds or ("legacy_verification",)) if k in VALID_JOB_KINDS]
+        if not kinds:
+            return None
+        max_deploy = (
+            max_running_per_deployment
+            if max_running_per_deployment is not None
+            else max(1, int(os.getenv("CAIRN_MAX_ACTIVE_JOBS", "2")))
+        )
+        max_owner = (
+            max_running_per_owner
+            if max_running_per_owner is not None
+            else max(1, int(os.getenv("CAIRN_MAX_OWNER_ACTIVE_JOBS", "1")))
+        )
         with self.connect() as db:
-            db.execute('SELECT pg_advisory_xact_lock(43821792)')
-            if db.execute("SELECT 1 FROM cairn_web_jobs WHERE status='running' LIMIT 1").fetchone():
+            db.execute("SELECT pg_advisory_xact_lock(43821792)")
+            self._fail_stalled_jobs(db, include_idle_timeout=False)
+            active_total = db.execute("SELECT count(*) FROM cairn_web_jobs WHERE status='running'").fetchone()[0]
+            if active_total >= max_deploy:
                 return None
-            if db.execute('SELECT paused FROM cairn_trial').fetchone()[0]:
+            if db.execute("SELECT paused FROM cairn_trial").fetchone()[0]:
                 return None
-            job = record(db.execute("SELECT * FROM cairn_web_jobs WHERE status='queued' AND NOT deleted AND expires_at>now() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"))
+            job = record(
+                db.execute(
+                    """SELECT * FROM cairn_web_jobs j
+                       WHERE j.status='queued'
+                         AND NOT j.deleted
+                         AND j.expires_at>now()
+                         AND j.job_kind = ANY(%s)
+                         AND (
+                             SELECT count(*) FROM cairn_web_jobs r
+                             WHERE r.status='running' AND r.account_id=j.account_id
+                         ) < %s
+                       ORDER BY j.created_at FOR UPDATE SKIP LOCKED LIMIT 1""",
+                    (kinds, max_owner),
+                )
+            )
             if job:
-                db.execute("UPDATE cairn_web_jobs SET status='running',updated_at=now() WHERE investigation_id=%s",(job['investigation_id'],))
-            return job
+                token = secrets.token_hex(16)
+                owner = worker_id or f"worker-{os.getpid()}"
+                updated = record(
+                    db.execute(
+                        """UPDATE cairn_web_jobs
+                           SET status='running', worker_id=%s, lease_token=%s,
+                               lease_expires_at=now()+make_interval(secs => %s), updated_at=now()
+                           WHERE investigation_id=%s
+                           RETURNING *""",
+                        (owner, token, int(lease_seconds), job["investigation_id"]),
+                    )
+                )
+                return updated
+            return None
 
-    def event(self, job_id, message, *, execution=False):
+    def heartbeat(self, job_id, *, lease_token, lease_seconds=120):
+        if not lease_token:
+            return False
         with self.connect() as db:
-            row = db.execute('SELECT cancel_requested FROM cairn_web_jobs WHERE investigation_id=%s FOR UPDATE',(job_id,)).fetchone()
+            cur = db.execute(
+                """UPDATE cairn_web_jobs
+                   SET lease_expires_at=now()+make_interval(secs => %s), updated_at=now()
+                   WHERE investigation_id=%s AND status='running'
+                     AND NOT deleted AND NOT cancel_requested AND expires_at>now()
+                     AND lease_token=%s""",
+                (int(lease_seconds), job_id, lease_token),
+            )
+            return cur.rowcount == 1
+
+    def event(self, job_id, message, *, execution=False, lease_token=None, stage=None):
+        if stage is not None and stage not in VALID_STAGES:
+            stage = None
+        with self.connect() as db:
+            if lease_token is not None:
+                row = db.execute(
+                    "SELECT cancel_requested FROM cairn_web_jobs WHERE investigation_id=%s AND status='running' AND NOT deleted AND expires_at>now() AND lease_token=%s FOR UPDATE",
+                    (job_id, lease_token),
+                ).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT cancel_requested FROM cairn_web_jobs WHERE investigation_id=%s AND status='running' AND NOT deleted AND expires_at>now() FOR UPDATE",
+                    (job_id,),
+                ).fetchone()
             if not row or row[0]:
-                raise AdmissionDenied('cancelled')
+                raise AdmissionDenied("cancelled")
             if execution:
-                transition(db.cursor(),job_id,'start')
-            db.execute('INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)',(job_id,message[:1000]))
-            db.execute('UPDATE cairn_web_jobs SET updated_at=now() WHERE investigation_id=%s',(job_id,))
+                transition(db.cursor(), job_id, "start")
+            db.execute(
+                "INSERT INTO cairn_job_events(investigation_id,message,stage) VALUES (%s,%s,%s)",
+                (job_id, message[:1000], stage),
+            )
+            db.execute(
+                """UPDATE cairn_web_jobs
+                   SET updated_at=now(),
+                       stage_name=COALESCE(%s, stage_name),
+                       lease_expires_at=GREATEST(COALESCE(lease_expires_at, now()), now()+interval '120 seconds')
+                   WHERE investigation_id=%s""",
+                (stage, job_id),
+            )
 
-    def finish(self, job_id, result=None, error=None):
+    def finish(self, job_id, result=None, error=None, *, lease_token=None):
+        result_kind = None
+        result_version = None
+        cleaned_result = result
+        if result is not None:
+            cleaned_result = redact_structure(result)
+            try:
+                norm = normalize_result(cleaned_result)
+                result_kind = norm["kind"]
+                result_version = norm["schema_version"]
+            except UnsupportedReportSchemaError:
+                result_kind = cleaned_result.get("kind") if isinstance(cleaned_result, dict) else None
+                result_version = cleaned_result.get("schema_version") if isinstance(cleaned_result, dict) else None
         with self.connect() as db:
-            cancelled = db.execute('SELECT cancel_requested FROM cairn_web_jobs WHERE investigation_id=%s FOR UPDATE',(job_id,)).fetchone()[0]
-            state = 'cancelled' if cancelled else ('failed' if error else 'completed')
-            db.execute('UPDATE cairn_web_jobs SET status=%s,result=%s::jsonb,error=%s,updated_at=now() WHERE investigation_id=%s',(state,json.dumps(result) if result else None,error,job_id))
-            if not transition(db.cursor(),job_id,'finish'):
-                transition(db.cursor(),job_id,'release_before_execution')
-            db.execute('INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)',(job_id,'Investigation '+state+'.'))
+            if lease_token is not None:
+                active = db.execute(
+                    """SELECT 1 FROM cairn_web_jobs WHERE investigation_id=%s AND status='running'
+                       AND NOT deleted AND NOT cancel_requested AND expires_at>now() AND lease_token=%s FOR UPDATE""",
+                    (job_id, lease_token),
+                ).fetchone()
+            else:
+                active = db.execute(
+                    """SELECT 1 FROM cairn_web_jobs WHERE investigation_id=%s AND status='running'
+                       AND NOT deleted AND NOT cancel_requested AND expires_at>now() FOR UPDATE""",
+                    (job_id,),
+                ).fetchone()
+            if not active:
+                return
+            state = "failed" if error else "completed"
+            db.execute(
+                """UPDATE cairn_web_jobs
+                   SET status=%s, result=%s::jsonb, error=%s,
+                       result_kind=COALESCE(%s, result_kind),
+                       result_schema_version=COALESCE(%s, result_schema_version),
+                       lease_token=NULL, lease_expires_at=NULL, updated_at=now()
+                   WHERE investigation_id=%s""",
+                (
+                    state,
+                    json.dumps(cleaned_result) if cleaned_result is not None else None,
+                    error,
+                    result_kind,
+                    result_version,
+                    job_id,
+                ),
+            )
+            if not transition(db.cursor(), job_id, "finish"):
+                transition(db.cursor(), job_id, "release_before_execution")
+            db.execute(
+                "INSERT INTO cairn_job_events(investigation_id,message) VALUES (%s,%s)",
+                (job_id, "Investigation " + state + "."),
+            )
+
+    def finish_audit(self, job_id, *, result, lease_token=None):
+        """Persist an application_audit v1 result and populate relational finding rows."""
+        cleaned = redact_structure(result)
+        norm = normalize_result(cleaned)
+        if norm["kind"] != "application_audit" or norm["schema_version"] != 1:
+            raise UnsupportedReportSchemaError("Expected application_audit schema_version=1.")
+        findings = list(cleaned.get("findings") or [])
+        with self.connect() as db:
+            if lease_token is not None:
+                row = db.execute(
+                    """SELECT account_id FROM cairn_web_jobs
+                       WHERE investigation_id=%s AND status='running' AND job_kind='application_audit'
+                         AND NOT deleted AND NOT cancel_requested AND expires_at>now()
+                         AND lease_token=%s FOR UPDATE""",
+                    (job_id, lease_token),
+                ).fetchone()
+            else:
+                row = db.execute(
+                    """SELECT account_id FROM cairn_web_jobs
+                       WHERE investigation_id=%s AND status='running' AND job_kind='application_audit'
+                         AND NOT deleted AND NOT cancel_requested AND expires_at>now() FOR UPDATE""",
+                    (job_id,),
+                ).fetchone()
+            if not row:
+                return
+            account_id = row[0]
+            db.execute(
+                """UPDATE cairn_web_jobs
+                   SET status='completed', result=%s::jsonb, error=NULL,
+                       result_kind='application_audit', result_schema_version=1,
+                       source_digest=%s, source_digest_version=%s,
+                       lease_token=NULL, lease_expires_at=NULL, updated_at=now()
+                   WHERE investigation_id=%s""",
+                (
+                    json.dumps(cleaned),
+                    (cleaned.get("source") or {}).get("content_digest"),
+                    (cleaned.get("source") or {}).get("digest_version"),
+                    job_id,
+                ),
+            )
+            for item in findings:
+                db.execute(
+                    """INSERT INTO cairn_findings(
+                           investigation_id, finding_id, account_id, fingerprint, fingerprint_version,
+                           rule_id, rule_version, severity, confidence, path, line_start, line_end,
+                           title, observation, impact, remediation, limitations, evidence_ids
+                       ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
+                       ON CONFLICT (investigation_id, finding_id) DO NOTHING""",
+                    (
+                        job_id,
+                        item["id"],
+                        account_id,
+                        item["fingerprint"],
+                        int(item.get("fingerprint_version") or 1),
+                        item["rule_id"],
+                        item["rule_version"],
+                        item["severity"],
+                        item["confidence"],
+                        item["path"],
+                        item.get("line_start"),
+                        item.get("line_end"),
+                        item["title"],
+                        item["observation"],
+                        item.get("impact") or "",
+                        item["remediation"],
+                        item.get("limitation") or item.get("limitations") or "",
+                        json.dumps(item.get("evidence_ids") or []),
+                    ),
+                )
+            if not transition(db.cursor(), job_id, "finish"):
+                transition(db.cursor(), job_id, "release_before_execution")
+            f_word = "finding" if len(findings) == 1 else "findings"
+            db.execute(
+                "INSERT INTO cairn_job_events(investigation_id,stage,message) VALUES (%s,'publishing',%s)",
+                (job_id, f"Audit completed ({len(findings)} {f_word})."),
+            )
+
+    def get_advisory_cache(self, account_id, ecosystem, package_name, package_version):
+        with self.connect() as db:
+            row = record(
+                db.execute(
+                    """SELECT source_kind, retrieved_at, advisories
+                       FROM cairn_advisory_cache
+                       WHERE account_id=%s AND ecosystem=%s AND package_name=%s AND package_version=%s""",
+                    (account_id, ecosystem, package_name, package_version),
+                )
+            )
+            return row
+
+    def upsert_advisory_cache(self, account_id, ecosystem, package_name, package_version, source_kind, advisories, retrieved_at=None):
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO cairn_advisory_cache(account_id, ecosystem, package_name, package_version, source_kind, retrieved_at, advisories)
+                   VALUES (%s,%s,%s,%s,%s,COALESCE(%s, now()),%s::jsonb)
+                   ON CONFLICT (account_id, ecosystem, package_name, package_version)
+                   DO UPDATE SET source_kind=EXCLUDED.source_kind, retrieved_at=EXCLUDED.retrieved_at, advisories=EXCLUDED.advisories""",
+                (account_id, ecosystem, package_name, package_version, source_kind, retrieved_at, json.dumps(advisories)),
+            )
+
+    def get_findings(self, account, job_id):
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT finding_id, fingerprint, fingerprint_version, rule_id, rule_version,
+                          severity, confidence, path, line_start, line_end, title,
+                          observation, impact, remediation, limitations, evidence_ids,
+                          triage_state, triage_version, triage_reason, triage_actor, triage_updated_at
+                   FROM cairn_findings
+                   WHERE account_id=%s AND investigation_id=%s
+                   ORDER BY finding_id""",
+                (account, job_id),
+            )
+            return [dict(zip([c.name for c in rows.description], r)) for r in rows.fetchall()]
+
+    def list_triage_events(self, account, job_id, finding_id=None):
+        with self.connect() as db:
+            if finding_id is None:
+                rows = db.execute(
+                    """SELECT event_id, finding_id, actor, prior_state, new_state, reason, triage_version, created_at
+                       FROM cairn_triage_events
+                       WHERE account_id=%s AND investigation_id=%s
+                       ORDER BY event_id DESC LIMIT 50""",
+                    (account, job_id),
+                )
+            else:
+                rows = db.execute(
+                    """SELECT event_id, finding_id, actor, prior_state, new_state, reason, triage_version, created_at
+                       FROM cairn_triage_events
+                       WHERE account_id=%s AND investigation_id=%s AND finding_id=%s
+                       ORDER BY event_id DESC LIMIT 50""",
+                    (account, job_id, finding_id),
+                )
+            return [dict(zip([c.name for c in rows.description], r)) for r in rows.fetchall()]
+
+    def triage_finding(self, account, job_id, finding_id, *, new_state, expected_version, reason, actor):
+        if new_state not in ("open", "acknowledged", "dismissed"):
+            raise ValueError("Unsupported triage disposition.")
+        if type(expected_version) is not int or expected_version < 1:
+            raise ValueError("Expected triage version must be a positive integer.")
+        cleaned_reason = (reason or "").strip()[:500] or None
+        if new_state == "dismissed" and not cleaned_reason:
+            raise ValueError("Enter a short reason before dismissing a finding.")
+        with self.connect() as db:
+            parent = db.execute(
+                """SELECT status, job_kind FROM cairn_web_jobs
+                   WHERE account_id=%s AND investigation_id=%s AND NOT deleted AND expires_at>now() FOR SHARE""",
+                (account, job_id),
+            ).fetchone()
+            if not parent or parent[1] != "application_audit":
+                raise AdmissionDenied("not_found")
+            cur_row = record(
+                db.execute(
+                    """SELECT finding_id, fingerprint, fingerprint_version, rule_id, rule_version,
+                              severity, confidence, path, line_start, line_end, title,
+                              observation, impact, remediation, limitations, evidence_ids,
+                              triage_state, triage_version, triage_reason, triage_actor, triage_updated_at
+                       FROM cairn_findings
+                       WHERE account_id=%s AND investigation_id=%s AND finding_id=%s FOR UPDATE""",
+                    (account, job_id, finding_id),
+                )
+            )
+            if not cur_row:
+                raise AdmissionDenied("not_found")
+            if cur_row["triage_version"] != expected_version:
+                return False, cur_row
+            prior_state = cur_row["triage_state"]
+            next_version = expected_version + 1
+            updated = record(
+                db.execute(
+                    """UPDATE cairn_findings
+                       SET triage_state=%s, triage_version=%s, triage_reason=%s, triage_actor=%s, triage_updated_at=now()
+                       WHERE account_id=%s AND investigation_id=%s AND finding_id=%s
+                       RETURNING finding_id, fingerprint, fingerprint_version, rule_id, rule_version,
+                                 severity, confidence, path, line_start, line_end, title,
+                                 observation, impact, remediation, limitations, evidence_ids,
+                                 triage_state, triage_version, triage_reason, triage_actor, triage_updated_at""",
+                    (new_state, next_version, cleaned_reason, actor, account, job_id, finding_id),
+                )
+            )
+            db.execute(
+                """INSERT INTO cairn_triage_events(
+                       investigation_id, finding_id, account_id, actor, prior_state, new_state, reason, triage_version
+                   ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (job_id, finding_id, account, actor, prior_state, new_state, cleaned_reason, next_version),
+            )
+            return True, updated
+
+    def list_comparable_audits(self, account, job_id):
+        with self.connect() as db:
+            current = db.execute(
+                """SELECT COALESCE(result->'source'->>'project_key', manifest->>'project_key', '') AS pk
+                   FROM cairn_web_jobs
+                   WHERE account_id=%s AND investigation_id=%s AND job_kind='application_audit'
+                     AND NOT deleted AND expires_at>now()""",
+                (account, job_id),
+            ).fetchone()
+            if not current or not current[0]:
+                return []
+            rows = db.execute(
+                """SELECT investigation_id,
+                          COALESCE(result->'source'->>'display_name', manifest->>'display_name', investigation_id) AS display_name,
+                          COALESCE(result->'source'->>'resolved_sha', '') AS resolved_sha,
+                          source_digest,
+                          created_at,
+                          COALESCE(jsonb_array_length(result->'findings'), 0) AS findings_count
+                   FROM cairn_web_jobs
+                   WHERE account_id=%s AND investigation_id<>%s
+                     AND job_kind='application_audit' AND status='completed'
+                     AND result IS NOT NULL AND NOT deleted AND expires_at>now()
+                     AND COALESCE(result->'source'->>'project_key', manifest->>'project_key', '') = %s
+                   ORDER BY created_at DESC LIMIT 20""",
+                (account, job_id, current[0]),
+            )
+            return [dict(zip([c.name for c in rows.description], r)) for r in rows.fetchall()]
+
+    def compare_audits(self, account, candidate_id, baseline_id):
+        if candidate_id == baseline_id:
+            raise ValueError("Choose an earlier audit snapshot distinct from this revision.")
+        with self.connect() as db:
+            cand = record(
+                db.execute(
+                    """SELECT investigation_id, status, job_kind, result
+                       FROM cairn_web_jobs
+                       WHERE account_id=%s AND investigation_id=%s AND NOT deleted AND expires_at>now()""",
+                    (account, candidate_id),
+                )
+            )
+            base = record(
+                db.execute(
+                    """SELECT investigation_id, status, job_kind, result
+                       FROM cairn_web_jobs
+                       WHERE account_id=%s AND investigation_id=%s AND NOT deleted AND expires_at>now()""",
+                    (account, baseline_id),
+                )
+            )
+            if not cand or not base or cand["job_kind"] != "application_audit" or base["job_kind"] != "application_audit":
+                raise AdmissionDenied("not_found")
+            if not isinstance(cand.get("result"), dict) or not isinstance(base.get("result"), dict):
+                raise AdmissionDenied("report_not_ready")
+
+        cand_triage = self.get_findings(account, candidate_id)
+        base_triage = self.get_findings(account, baseline_id)
+        diff = compare_audits(
+            base["result"],
+            cand["result"],
+            baseline_id=baseline_id,
+            candidate_id=candidate_id,
+            baseline_triage=base_triage,
+            candidate_triage=cand_triage,
+        )
+        with self.connect() as db:
+            comp_id = f"cmp-{baseline_id[-8:]}-{candidate_id[-8:]}"
+            db.execute(
+                """INSERT INTO cairn_comparisons(
+                       comparison_id, account_id, baseline_id, candidate_id, algorithm_version, compatibility, diff
+                   ) VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)
+                   ON CONFLICT (account_id, baseline_id, candidate_id, algorithm_version)
+                   DO UPDATE SET compatibility=EXCLUDED.compatibility, diff=EXCLUDED.diff, created_at=now()""",
+                (
+                    comp_id,
+                    account,
+                    baseline_id,
+                    candidate_id,
+                    diff["algorithm_version"],
+                    json.dumps(diff["compatibility"]),
+                    json.dumps(diff),
+                ),
+            )
+        return diff
+
+    def track_guest(self, job_id, provider_id):
+        if not isinstance(provider_id, str) or not 1 <= len(provider_id) <= 200:
+            raise ValueError("Celesto did not supply a usable cleanup identifier.")
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO cairn_guest_cleanup(investigation_id,provider_id)
+                   VALUES (%s,%s) ON CONFLICT (investigation_id) DO NOTHING""",
+                (job_id, provider_id),
+            )
+
+    def confirm_cleanup(self, job_id, provider_id):
+        with self.connect() as db:
+            db.execute(
+                "DELETE FROM cairn_guest_cleanup WHERE investigation_id=%s AND provider_id=%s",
+                (job_id, provider_id),
+            )
+
+    def pending_cleanup(self):
+        with self.connect() as db:
+            return db.execute(
+                """UPDATE cairn_guest_cleanup c SET attempt_after=now()+interval '5 minutes'
+                   WHERE c.investigation_id=(SELECT q.investigation_id FROM cairn_guest_cleanup q
+                       JOIN cairn_web_jobs j USING (investigation_id)
+                       WHERE j.status IN ('cancelled','failed','completed') AND q.attempt_after<=now()
+                       ORDER BY q.attempt_after LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
+                   RETURNING investigation_id,provider_id"""
+            ).fetchone()
+
+    def export_account_data(self, account):
+        with self.connect() as db:
+            acct = record(
+                db.execute(
+                    "SELECT account_id, suspended, run_limit, created_at FROM cairn_accounts WHERE account_id=%s",
+                    (account,),
+                )
+            )
+            if not acct:
+                raise AdmissionDenied("not_found")
+            identities = [
+                f"email:{em}"
+                for (em,) in db.execute(
+                    "SELECT email FROM cairn_credentials WHERE account_id=%s ORDER BY created_at ASC",
+                    (account,),
+                ).fetchall()
+            ] + [
+                f"{p}:{s}"
+                for p, s in db.execute(
+                    "SELECT provider, subject FROM cairn_identities WHERE account_id=%s ORDER BY provider, subject",
+                    (account,),
+                ).fetchall()
+            ]
+            sessions_rows = db.execute(
+                """SELECT COALESCE(session_id, substr(token_hash, 1, 16)) AS session_id,
+                          created_at, last_active_at, expires_at, revoked_at
+                   FROM cairn_sessions
+                   WHERE account_id=%s
+                   ORDER BY created_at DESC LIMIT 50""",
+                (account,),
+            )
+            sessions = [dict(zip([c.name for c in sessions_rows.description], r)) for r in sessions_rows.fetchall()]
+            jobs_rows = db.execute(
+                """SELECT investigation_id, job_kind, workflow, status, report, result,
+                          created_at, updated_at, expires_at
+                   FROM cairn_web_jobs
+                   WHERE account_id=%s AND NOT deleted AND expires_at>now()
+                   ORDER BY created_at DESC LIMIT 100""",
+                (account,),
+            )
+            jobs_cols = [c.name for c in jobs_rows.description]
+            investigations = []
+            for row in jobs_rows.fetchall():
+                item = dict(zip(jobs_cols, row))
+                jid = item["investigation_id"]
+                item["report"] = redact_structure(item.get("report") or "")
+                item["result"] = redact_structure(item.get("result")) if item.get("result") else None
+                item["findings_state"] = self.get_findings(account, jid) if item.get("job_kind") == "application_audit" else []
+                item["triage_events"] = self.list_triage_events(account, jid) if item.get("job_kind") == "application_audit" else []
+                turns = db.execute(
+                    "SELECT position, question, answer, created_at FROM cairn_report_turns WHERE investigation_id=%s ORDER BY position LIMIT 100",
+                    (jid,),
+                )
+                item["conversation_turns"] = [dict(zip([c.name for c in turns.description], r)) for r in turns.fetchall()]
+                investigations.append(item)
+            cache_rows = db.execute(
+                "SELECT ecosystem, package_name, package_version, source_kind, retrieved_at FROM cairn_advisory_cache WHERE account_id=%s ORDER BY retrieved_at DESC LIMIT 100",
+                (account,),
+            )
+            advisory_cache = [dict(zip([c.name for c in cache_rows.description], r)) for r in cache_rows.fetchall()]
+            return {
+                "export_version": 1,
+                "exported_at": datetime.now(timezone.utc).isoformat(),
+                "account": {**acct, "identities": identities},
+                "sessions": sessions,
+                "investigations": investigations,
+                "advisory_cache_entries": advisory_cache,
+            }
+
+    def delete_workspace(self, account, *, upload_root: Path | None = None, suspend_account: bool = True):
+        receipt_id = "del-" + secrets.token_hex(12)
+        with self.connect() as db:
+            jobs = db.execute(
+                "SELECT investigation_id, status, source_path FROM cairn_web_jobs WHERE account_id=%s FOR UPDATE",
+                (account,),
+            ).fetchall()
+            active_deleted = db.execute(
+                "SELECT count(*) FROM cairn_web_jobs WHERE account_id=%s AND NOT deleted",
+                (account,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO cairn_deletion_receipts(receipt_id, account_id, jobs_deleted, status) VALUES (%s,%s,%s,'pending_purge')",
+                (receipt_id, account, int(active_deleted)),
+            )
+            db.execute(
+                "UPDATE cairn_shares SET revoked_at=now() WHERE account_id=%s AND revoked_at IS NULL",
+                (account,),
+            )
+            db.execute(
+                "UPDATE cairn_sessions SET revoked_at=now() WHERE account_id=%s AND revoked_at IS NULL",
+                (account,),
+            )
+            for jid, st, spath in jobs:
+                if st == "queued":
+                    transition(db.cursor(), jid, "release_before_execution")
+                elif st == "running":
+                    transition(db.cursor(), jid, "finish")
+                if upload_root and spath and spath == Path(spath).name:
+                    (upload_root / spath).unlink(missing_ok=True)
+            db.execute(
+                """UPDATE cairn_web_jobs
+                   SET deleted=TRUE, share_hash=NULL, report='', manifest='{}', result=NULL, error=NULL,
+                       source_path='', cancel_requested=TRUE, lease_token=NULL, lease_expires_at=NULL,
+                       status = CASE WHEN status IN ('queued','running') THEN 'cancelled' ELSE status END,
+                       updated_at=now()
+                   WHERE account_id=%s""",
+                (account,),
+            )
+            db.execute("DELETE FROM cairn_triage_events WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_findings WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_comparisons WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_source_revisions WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_advisory_cache WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_allowance_requests WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_credentials WHERE account_id=%s", (account,))
+            db.execute(
+                "DELETE FROM cairn_report_turns WHERE investigation_id IN (SELECT investigation_id FROM cairn_web_jobs WHERE account_id=%s)",
+                (account,),
+            )
+            db.execute(
+                "DELETE FROM cairn_job_events WHERE investigation_id IN (SELECT investigation_id FROM cairn_web_jobs WHERE account_id=%s)",
+                (account,),
+            )
+            if suspend_account and account != "acct-local":
+                db.execute("UPDATE cairn_accounts SET suspended=TRUE WHERE account_id=%s", (account,))
+            db.execute(
+                "UPDATE cairn_deletion_receipts SET status='purged' WHERE receipt_id=%s",
+                (receipt_id,),
+            )
+        return {
+            "receipt_id": receipt_id,
+            "account_id": account,
+            "jobs_deleted": int(active_deleted),
+            "status": "purged",
+            "deleted_at": datetime.now(timezone.utc).isoformat(),
+        }
 
     def purge(self, upload_root):
-        # Only generated source filenames are ever removed. Audit/quota rows survive deletion.
+        # Only generated source filenames and child content are removed. Quota and deletion receipts survive idempotently.
         with self.connect() as db:
-            expired = db.execute("SELECT investigation_id FROM cairn_web_jobs WHERE status='queued' AND expires_at<=now() FOR UPDATE").fetchall()
+            db.execute("DELETE FROM cairn_sessions WHERE expires_at<=now()")
+            self._fail_stalled_jobs(db, include_idle_timeout=True)
+            expired = db.execute(
+                "SELECT investigation_id FROM cairn_web_jobs WHERE status='queued' AND expires_at<=now() FOR UPDATE"
+            ).fetchall()
             for (job_id,) in expired:
-                transition(db.cursor(),job_id,'release_before_execution')
-                db.execute("UPDATE cairn_web_jobs SET status='failed',updated_at=now() WHERE investigation_id=%s",(job_id,))
-            rows = db.execute("SELECT investigation_id,source_path FROM cairn_web_jobs WHERE status IN ('completed','failed','cancelled') AND source_path<>''").fetchall()
+                transition(db.cursor(), job_id, "release_before_execution")
+                db.execute("UPDATE cairn_web_jobs SET status='failed',updated_at=now() WHERE investigation_id=%s", (job_id,))
+            rows = db.execute(
+                "SELECT investigation_id,source_path FROM cairn_web_jobs WHERE (deleted OR expires_at<=now() OR status IN ('completed','failed','cancelled')) AND source_path<>''"
+            ).fetchall()
             for job_id, path in rows:
                 if path == Path(path).name:
-                    (upload_root/path).unlink(missing_ok=True)
-                db.execute("UPDATE cairn_web_jobs SET source_path='' WHERE investigation_id=%s",(job_id,))
-            db.execute("DELETE FROM cairn_job_events WHERE investigation_id IN (SELECT investigation_id FROM cairn_web_jobs WHERE expires_at<=now())")
-            db.execute("UPDATE cairn_web_jobs SET report='',manifest='{}',result=NULL,error=NULL,share_hash=NULL,deleted=TRUE WHERE expires_at<=now() AND status NOT IN ('queued','running')")
+                    (upload_root / path).unlink(missing_ok=True)
+                db.execute("UPDATE cairn_web_jobs SET source_path='' WHERE investigation_id=%s", (job_id,))
+            stale_subq = "(SELECT investigation_id FROM cairn_web_jobs WHERE deleted OR expires_at<=now())"
+            db.execute(f"DELETE FROM cairn_report_turns WHERE investigation_id IN {stale_subq}")
+            db.execute(f"DELETE FROM cairn_triage_events WHERE investigation_id IN {stale_subq}")
+            db.execute(f"DELETE FROM cairn_findings WHERE investigation_id IN {stale_subq}")
+            db.execute(
+                f"DELETE FROM cairn_comparisons WHERE baseline_id IN {stale_subq} OR candidate_id IN {stale_subq}"
+            )
+            db.execute(f"DELETE FROM cairn_source_revisions WHERE investigation_id IN {stale_subq}")
+            db.execute(f"DELETE FROM cairn_job_events WHERE investigation_id IN {stale_subq}")
+            db.execute(
+                f"UPDATE cairn_shares SET revoked_at=now() WHERE revoked_at IS NULL AND (expires_at<=now() OR investigation_id IN {stale_subq})"
+            )
+            db.execute(
+                """UPDATE cairn_deletion_receipts
+                   SET status='purged'
+                   WHERE status='pending_purge'
+                     AND NOT EXISTS (
+                         SELECT 1 FROM cairn_web_jobs j
+                         WHERE j.account_id=cairn_deletion_receipts.account_id
+                           AND (NOT j.deleted OR j.source_path<>'')
+                     )"""
+            )
