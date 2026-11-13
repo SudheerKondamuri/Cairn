@@ -50,6 +50,8 @@ def run_investigation(
     sandbox_name: str | None = None,
     output_dir: Path = ROOT / "reports/investigations",
     on_progress=None,
+    on_guest_created=None,
+    on_guest_deleted=None,
     audit_path: Path | None = None,
 ) -> dict[str, object]:
     def emit(message):
@@ -80,6 +82,8 @@ def run_investigation(
         emit(f"creating Celesto guest {name}")
         guest = LiveGuest(name, audit_path=audit_file, dependency_network=spec.dependency_mode == "controlled_network")
         guest.start()
+        if on_guest_created is not None:
+            on_guest_created(guest.id)
         emit(f"guest ready {name}")
         upload_guest_helpers(guest)
         subject_manifest = upload_source_tree(guest, source_root)
@@ -226,9 +230,15 @@ def run_investigation(
         if guest is not None:
             try:
                 emit(f"deleting Celesto guest {name}")
+                provider_id = getattr(guest, "id", None)
                 guest.delete()
-                lifecycle["sandbox_deleted"] = True
-                emit("Celesto guest deleted")
+                if on_guest_deleted is not None and provider_id:
+                    on_guest_deleted(provider_id)
+                lifecycle["sandbox_deleted"] = bool(provider_id)
+                if provider_id:
+                    emit("Celesto guest deleted")
+                else:
+                    lifecycle["cleanup_error"] = "The provider never returned an allocation ID. Cleanup is unconfirmed."
             except Exception as exc:
                 lifecycle["cleanup_error"] = f"{type(exc).__name__}: {exc}"
 
