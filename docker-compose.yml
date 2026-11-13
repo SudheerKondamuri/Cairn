@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ledger}
       POSTGRES_USER: ${POSTGRES_USER:-ledger}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password in your private environment file}
     volumes:
       - ledger-data:/var/lib/postgresql/data
       - ./seeds:/docker-entrypoint-initdb.d:ro
@@ -26,22 +26,31 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-https://example-llm-host/v1}
       LLM_API_KEY: ${LLM_API_KEY:-replace-me}
       LLM_MODEL: ${LLM_MODEL:-replace-with-a-model-name}
-      CAIRN_ACCESS_MODE: ${CAIRN_ACCESS_MODE:-local}
+      CAIRN_ACCESS_MODE: ${CAIRN_ACCESS_MODE:-hosted}
+      CAIRN_PASSWORD_AUTH: ${CAIRN_PASSWORD_AUTH:-true}
       CAIRN_API_KEY: ${CAIRN_API_KEY:-}
-      CAIRN_REQUIRE_API_AUTH: ${CAIRN_REQUIRE_API_AUTH:-false}
+      CAIRN_INVITED_IDENTITIES: ${CAIRN_INVITED_IDENTITIES:-}
+      CAIRN_CHAT_BASE_URL: ${CAIRN_CHAT_BASE_URL:-}
+      CAIRN_CHAT_MODEL: ${CAIRN_CHAT_MODEL:-}
+      CAIRN_CHAT_API_KEY: ${CAIRN_CHAT_API_KEY:-}
       CAIRN_ADMIN_IDENTITIES: ${CAIRN_ADMIN_IDENTITIES:-}
-      CAIRN_API_RATE_LIMIT: ${CAIRN_API_RATE_LIMIT:-60}
+      CAIRN_FEATURE_APPLICATION_AUDIT: ${CAIRN_FEATURE_APPLICATION_AUDIT:-true}
+      CAIRN_FEATURE_CLAIM_REVIEW: ${CAIRN_FEATURE_CLAIM_REVIEW:-true}
+      CAIRN_LOCAL_SCANNER_ENABLED: ${CAIRN_LOCAL_SCANNER_ENABLED:-true}
+      CAIRN_API_RATE_LIMIT: ${CAIRN_API_RATE_LIMIT:-600}
       CAIRN_API_RATE_WINDOW_S: ${CAIRN_API_RATE_WINDOW_S:-60}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://ledger:ledger@ledger:5432/ledger}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the matching PostgreSQL connection string}
       CAIRN_UPLOAD_ROOT: /var/lib/cairn/uploads
+      CAIRN_SCANNER_OUTPUT_DIR: /scan/output
       API_PORT: 8080
     depends_on:
       ledger:
         condition: service_healthy
     ports:
-      - "${API_PORT:-8080}:8080"
+      - "127.0.0.1:${API_PORT:-8080}:8080"
     volumes:
-      - ./.cairn:/var/lib/cairn
+      - ${CAIRN_DATA_DIR:-./.cairn}:/var/lib/cairn
+      - scanner-output:/scan/output:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health"]
@@ -54,16 +63,21 @@ services:
     build:
       context: ./frontend
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     environment:
-      CAIRN_ACCESS_MODE: ${CAIRN_ACCESS_MODE:-local}
+      CAIRN_ACCESS_MODE: ${CAIRN_ACCESS_MODE:-hosted}
+      CAIRN_PASSWORD_AUTH: ${CAIRN_PASSWORD_AUTH:-true}
       CAIRN_APP_ORIGIN: ${CAIRN_APP_ORIGIN:-http://localhost:3000}
       CAIRN_API_URL: http://api:8080
       CAIRN_API_KEY: ${CAIRN_API_KEY:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      CAIRN_FEATURE_APPLICATION_AUDIT: ${CAIRN_FEATURE_APPLICATION_AUDIT:-true}
+      CAIRN_FEATURE_CLAIM_REVIEW: ${CAIRN_FEATURE_CLAIM_REVIEW:-true}
+      CAIRN_LOCAL_SCANNER_ENABLED: ${CAIRN_LOCAL_SCANNER_ENABLED:-true}
     depends_on:
       api:
         condition: service_healthy
@@ -75,7 +89,69 @@ services:
       retries: 5
       start_period: 15s
 
+  maintenance:
+    build: .
+    command: ["python", "-m", "api.maintenance"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the matching PostgreSQL connection string}
+      CAIRN_UPLOAD_ROOT: /var/lib/cairn/uploads
+    volumes:
+      - ${CAIRN_DATA_DIR:-./.cairn}:/var/lib/cairn
+    depends_on:
+      ledger:
+        condition: service_healthy
+    restart: unless-stopped
+
+  static-scanner:
+    build:
+      context: .
+      dockerfile: Dockerfile.scanner
+    network_mode: "none"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "1.0"
+    mem_limit: 512m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=320m
+    volumes:
+      - scanner-input:/scan/input:ro
+      - scanner-output:/scan/output:rw
+    restart: unless-stopped
+
+  audit-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command:
+      - python
+      - scripts/audit_worker.py
+      - --upload-root
+      - /var/lib/cairn/uploads
+      - --scanner-input-dir
+      - /scan/input
+      - --scanner-output-dir
+      - /scan/output
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the matching PostgreSQL connection string}
+      CAIRN_MAX_ACTIVE_JOBS: ${CAIRN_MAX_ACTIVE_JOBS:-2}
+      CAIRN_MAX_OWNER_ACTIVE_JOBS: ${CAIRN_MAX_OWNER_ACTIVE_JOBS:-1}
+    depends_on:
+      ledger:
+        condition: service_healthy
+      static-scanner:
+        condition: service_started
+    volumes:
+      - ${CAIRN_DATA_DIR:-./.cairn}:/var/lib/cairn
+      - scanner-input:/scan/input:rw
+      - scanner-output:/scan/output:rw
+    restart: unless-stopped
+
   worker:
+    profiles: ["worker"]
     build:
       context: .
       dockerfile: Dockerfile.worker
@@ -91,14 +167,16 @@ services:
       LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-90}
       LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1024}
       INVESTIGATION_TIMEOUT_S: ${INVESTIGATION_TIMEOUT_S:-150}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://ledger:ledger@ledger:5432/ledger}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the matching PostgreSQL connection string}
     depends_on:
       ledger:
         condition: service_healthy
     volumes:
-      - ./.cairn:/var/lib/cairn
+      - ${CAIRN_DATA_DIR:-./.cairn}:/var/lib/cairn
       - ./reports:/app/reports
     restart: unless-stopped
 
 volumes:
   ledger-data:
+  scanner-input:
+  scanner-output:
