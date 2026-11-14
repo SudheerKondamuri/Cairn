@@ -161,22 +161,9 @@ class LiveGuest:
                 raise LiveRuntimeError("Celesto computer cannot resume a persistent guest")
             resume()
         else:
-            max_retries = 2
-            for attempt in range(max_retries + 1):
-                try:
-                    self.computer.start()
-                    self._created = True
-                    break
-                except Exception as exc:
-                    err_msg = str(exc)
-                    is_transient = any(
-                        code in err_msg
-                        for code in ("503", "502", "504", "429", "Service Unavailable", "rate limit")
-                    )
-                    if is_transient and attempt < max_retries:
-                        time.sleep(2.0 * (attempt + 1))
-                        continue
-                    raise
+            # A timeout or 503 can follow successful allocation. A second create could orphan the first guest.
+            self.computer.start()
+            self._created = True
         self.started = True
         # Computer.start()/resume() return only after Celesto reports the guest
         # ready. The first fixed guest command is the application-level probe;
@@ -267,12 +254,10 @@ class LiveGuest:
 
     def delete(self) -> None:
         if not self.deleted:
-            try:
-                self.computer.delete()
-            finally:
-                self.deleted = True
-                self.started = False
-                _ACTIVE_GUESTS.discard(self)
+            self.computer.delete()
+            self.deleted = True
+            self.started = False
+            _ACTIVE_GUESTS.discard(self)
 
     def adapter(
         self,
