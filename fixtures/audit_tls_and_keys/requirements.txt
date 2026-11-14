@@ -1,0 +1,5 @@
+# Deterministic fixture pins vs unpinned entries
+flask==2.2.5
+requests>=2.31.0
+-e ./local-pkg
+
