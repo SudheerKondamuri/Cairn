@@ -1,0 +1,9 @@
+{
+  "name": "audit-express-spread",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "express-session": "^1.17.3"
+  }
+}
+
