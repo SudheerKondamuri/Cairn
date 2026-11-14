@@ -11,7 +11,7 @@ from pathlib import Path
 from runner import ROOT, load_json
 from run_one import run_case
 
-from core.metrics import build_reliability_report
+from core.metrics import build_reliability_report, verdict_summary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,10 +52,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     lifecycle_path.write_text(json.dumps(lifecycle, indent=2) + "\n", encoding="utf-8")
 
-    tp = sum(item.get("truth") == "vulnerable" and item.get("verdict") == "verified" for item in outcomes)
-    fp = sum(item.get("truth") == "patched" and item.get("verdict") == "verified" for item in outcomes)
-    fn = sum(item.get("truth") == "vulnerable" and item.get("verdict") != "verified" for item in outcomes)
-    tn = sum(item.get("truth") == "patched" and item.get("verdict") != "verified" for item in outcomes)
     failed_rows = [item for item in outcomes if not item.get("success") or not item.get("cleaned_up")]
     if failed_rows:
         failure_details = "; ".join(
@@ -68,8 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     postmortem.write_text(
         "# Cairn evaluation post-mortem\n\n"
         "## Measured result\n\n"
-        f"The required matrix ran on {report['run_count']} fresh, uniquely named Celesto "
-        f"Cloud guests. Infrastructure success was {sum(1 for row in runs if row['success'])}/"
+        f"The matrix recorded {report['run_count']} uniquely named Celesto "
+        f"Cloud allocation attempts. Infrastructure success was {sum(1 for row in runs if row['success'])}/"
         f"{report['run_count']}, or **{report['success_rate']:.3f}**. The median wall-clock "
         f"time was {report['median_wall_clock_s']:.3f} seconds, p90 was "
         f"{report['p90_wall_clock_s']:.3f} seconds, median boot-to-ready time was "
@@ -77,7 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         f"was ${report['total_cost_usd']:.6f}. These values are recomputed from "
         "`reports/reliability.json`; failed rows were not removed.\n\n"
         "## Verdict quality\n\n"
-        f"The confusion matrix was **TP={tp}, FP={fp}, FN={fn}, TN={tn}**. A `verified` "
+        f"{verdict_summary(outcomes)}\n\n"
+        "A `verified` "
         "result still requires the independent control-plane marker recheck; an unknown "
         "infrastructure outcome is not silently converted into `not_reproduced`.\n\n"
         "## Failure analysis\n\n"
