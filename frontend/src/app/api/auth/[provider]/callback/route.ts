@@ -1,7 +1,10 @@
+import { readState } from "@/lib/oauth-state";
+import { createHash } from "node:crypto";
+import { sealToken, connectionCookie } from "@/lib/github-connection";
 import { Google, GitHub } from "antarctic";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { appOrigin, cookieOptions, SESSION_COOKIE } from "@/lib/auth";
+import { appOrigin, cookieOptions, sanitizeReturnTo, SESSION_COOKIE, sessionToken } from "@/lib/auth";
 export const runtime = "nodejs";
 export async function GET(
   request: Request,
@@ -11,11 +14,23 @@ export async function GET(
   const jar = await cookies();
   const stored = jar.get("cairn_oauth")?.value;
   jar.set("cairn_oauth", "", { path: "/api/auth", maxAge: 0 });
+  const existingSession = await sessionToken();
   try {
-    const saved = JSON.parse(stored || "{}");
     const url = new URL(request.url),
+      oauthError = url.searchParams.get("error"),
       code = url.searchParams.get("code"),
       state = url.searchParams.get("state");
+    if (oauthError) {
+      return NextResponse.redirect(
+        new URL(
+          existingSession
+            ? "/operator/settings?error=connection_denied"
+            : "/operator/sign-in?error=denied",
+          appOrigin(),
+        ),
+      );
+    }
+    const saved = readState(stored || "");
     if (
       !code ||
       !state ||
@@ -59,12 +74,16 @@ export async function GET(
       !String(subject)
     )
       throw new Error("Invalid identity");
+    const current = await sessionToken();
+    if (saved.binding && (!current || createHash("sha256").update(current).digest("hex") !== saved.binding))
+      throw new Error("Session changed");
     const session = await fetch(
-      new URL("/api/web/sessions", process.env.CAIRN_API_URL!),
+      new URL(saved.binding ? "/api/web/identities" : "/api/web/sessions", process.env.CAIRN_API_URL!),
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(saved.binding ? {"X-Cairn-Session": current} : {}),
           "X-Cairn-API-Key": process.env.CAIRN_API_KEY!,
         },
         body: JSON.stringify({ provider, subject: String(subject) }),
@@ -72,15 +91,38 @@ export async function GET(
         signal: AbortSignal.timeout(15000),
       },
     );
+    if (session.status === 403) throw new Error("Invited only");
+    if (session.status === 409) throw new Error("Already linked");
     if (!session.ok) throw new Error("Account unavailable");
-    const { token } = await session.json();
-    const response = NextResponse.redirect(new URL("/operator", appOrigin()));
-    response.cookies.set(SESSION_COOKIE, token, cookieOptions());
+    const token = saved.binding ? current : (await session.json()).token;
+    const destination = saved.binding
+      ? `/operator/settings?connected=${encodeURIComponent(provider)}`
+      : sanitizeReturnTo(saved.returnTo);
+    const response = NextResponse.redirect(new URL(destination, appOrigin()));
+    if (!saved.binding) response.cookies.set(SESSION_COOKIE, token, cookieOptions());
+    if (provider === "github") response.cookies.set(connectionCookie, sealToken(tokens.accessToken(), token), cookieOptions());
     response.headers.set("Cache-Control", "no-store");
     return response;
-  } catch {
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    const reason = existingSession
+      ? message === "Already linked"
+        ? "identity_conflict"
+        : "connection"
+      : message === "Expired state"
+        ? "expired"
+        : message === "Invited only"
+          ? "invited"
+          : message === "Session changed"
+            ? "session_expired"
+            : "signin";
     return NextResponse.redirect(
-      new URL("/operator/sign-in?error=signin", appOrigin()),
+      new URL(
+        existingSession
+          ? `/operator/settings?error=${reason}`
+          : `/operator/sign-in?error=${reason}`,
+        appOrigin(),
+      ),
     );
   }
 }
