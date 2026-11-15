@@ -1,0 +1,101 @@
+import { NextResponse } from "next/server";
+import {
+  cookieOptions,
+  localAccessEnabled,
+  passwordAuthEnabled,
+  sameOrigin,
+  sanitizeReturnTo,
+  SESSION_COOKIE,
+} from "@/lib/auth";
+
+export const runtime = "nodejs";
+
+export async function POST(request: Request) {
+  if (!sameOrigin(request)) {
+    return NextResponse.json(
+      { code: "forbidden_origin", error: "Request origin is not allowed." },
+      { status: 403 },
+    );
+  }
+  if (await localAccessEnabled()) {
+    return NextResponse.json(
+      { code: "local_mode", error: "Local single-owner deployment does not use workspace credentials." },
+      { status: 409 },
+    );
+  }
+  if (!passwordAuthEnabled()) {
+    return NextResponse.json(
+      { code: "password_auth_disabled", error: "Email sign-in is disabled on this deployment." },
+      { status: 403 },
+    );
+  }
+
+  let body: {
+    mode?: string;
+    email?: string;
+    password?: string;
+    displayName?: string;
+    returnTo?: string;
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { code: "invalid_json", error: "Invalid authentication payload." },
+      { status: 400 },
+    );
+  }
+
+  const mode = body?.mode === "register" ? "register" : "login";
+  const upstreamPath = `/api/web/auth/${mode}`;
+  if (!process.env.CAIRN_API_URL || !process.env.CAIRN_API_KEY) {
+    return NextResponse.json(
+      { code: "service_unconfigured", error: "Authentication service is not configured yet." },
+      { status: 503 },
+    );
+  }
+
+  let upstreamRes: Response;
+  try {
+    upstreamRes = await fetch(new URL(upstreamPath, process.env.CAIRN_API_URL), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Cairn-API-Key": process.env.CAIRN_API_KEY,
+      },
+      body: JSON.stringify({
+        email: body?.email || "",
+        password: body?.password || "",
+        display_name: body?.displayName || "",
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    return NextResponse.json(
+      { code: "service_unavailable", error: "Account service could not be reached. Retry shortly." },
+      { status: 503 },
+    );
+  }
+
+  const payload = await upstreamRes.json().catch(() => ({}));
+  if (!upstreamRes.ok || !payload.token) {
+    return NextResponse.json(
+      {
+        code: payload.code || "auth_failed",
+        error: payload.message || payload.error || "Sign-in failed. Check your details and try again.",
+      },
+      { status: upstreamRes.status || 401, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const redirectTo = sanitizeReturnTo(body?.returnTo);
+  const response = NextResponse.json(
+    { ok: true, redirectTo, account_id: payload.account_id },
+    { status: mode === "register" ? 201 : 200 },
+  );
+  response.cookies.set(SESSION_COOKIE, String(payload.token), cookieOptions());
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
