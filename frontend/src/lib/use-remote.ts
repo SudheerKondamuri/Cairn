@@ -16,6 +16,7 @@ export function useRemote<T>(
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController | undefined;
     let failures = 0;
+    let polls = 0;
     async function load() {
       if (stopped) return;
       if (document.hidden) {
@@ -23,7 +24,11 @@ export function useRemote<T>(
         return;
       }
       controller = new AbortController();
-      let delay = interval;
+      polls++;
+      let delay =
+        interval < 10_000
+          ? Math.min(10_000, Math.round(interval * Math.pow(1.2, Math.max(0, polls - 1))))
+          : interval;
       let finished = false;
       setLoading(true);
       try {
