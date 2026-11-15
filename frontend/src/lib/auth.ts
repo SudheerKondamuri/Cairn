@@ -1,11 +1,35 @@
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { cache } from "react";
 export const SESSION_COOKIE = "cairn_session";
 export const SESSION_SECONDS = 8 * 60 * 60;
+export type CapabilityState =
+  | "available"
+  | "unavailable"
+  | "disabled_by_policy"
+  | "unknown";
+
+export type Capabilities = {
+  mode: "local" | "hosted";
+  features: {
+    application_audit: boolean;
+    claim_review: boolean;
+    legacy_verification: boolean;
+    password_auth?: boolean;
+  };
+  dependencies: {
+    local_scanner: CapabilityState;
+    cloud_isolation: CapabilityState;
+    configured_model: CapabilityState;
+    github_app: CapabilityState;
+    local_lookup: CapabilityState;
+  };
+};
+
 export type Account = {
   account_id: string;
   admin: boolean;
   local?: boolean;
+  display_name?: string;
   identities: string[];
   allowance: {
     limit: number | null;
@@ -16,7 +40,72 @@ export type Account = {
     request_pending: boolean;
     unlimited?: boolean;
   };
+  capabilities?: Capabilities;
 };
+
+export function passwordAuthEnabled(): boolean {
+  return (process.env.CAIRN_PASSWORD_AUTH || "true").toLowerCase() !== "false";
+}
+
+export function defaultCapabilitiesFromEnv(): Capabilities {
+  const local = process.env.CAIRN_ACCESS_MODE === "local";
+  return {
+    mode: local ? "local" : "hosted",
+    features: {
+      application_audit: ["1", "true", "yes"].includes(
+        (process.env.CAIRN_FEATURE_APPLICATION_AUDIT || "").toLowerCase(),
+      ),
+      claim_review: ["1", "true", "yes"].includes(
+        (process.env.CAIRN_FEATURE_CLAIM_REVIEW || "").toLowerCase(),
+      ),
+      legacy_verification: true,
+      password_auth: passwordAuthEnabled(),
+    },
+    dependencies: {
+      local_scanner: ["1", "true", "yes"].includes(
+        (process.env.CAIRN_LOCAL_SCANNER_ENABLED || "").toLowerCase(),
+      )
+        ? "available"
+        : local
+          ? "unavailable"
+          : "disabled_by_policy",
+      cloud_isolation: process.env.CELESTO_API_TOKEN ? "available" : "unavailable",
+      configured_model:
+        process.env.CAIRN_CHAT_BASE_URL && process.env.CAIRN_CHAT_MODEL
+          ? "available"
+          : "unavailable",
+      github_app: process.env.GITHUB_APP_ID ? "available" : "unavailable",
+      local_lookup: "available",
+    },
+  };
+}
+
+export function sanitizeReturnTo(value: string | null | undefined): string {
+  if (!value) return "/operator";
+  const trimmed = value.trim();
+  if (
+    trimmed.length > 512 ||
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("@")
+  ) {
+    return "/operator";
+  }
+  try {
+    const parsed = new URL(trimmed, "https://cairn.invalid");
+    if (
+      parsed.origin !== "https://cairn.invalid" ||
+      !parsed.pathname.startsWith("/operator") ||
+      parsed.pathname === "/operator/sign-in"
+    ) {
+      return "/operator";
+    }
+    return parsed.pathname + parsed.search;
+  } catch {
+    return "/operator";
+  }
+}
 export function configuredProviders() {
   return {
     google:
@@ -30,7 +119,7 @@ export function authConfigured() {
   return p.google || p.github;
 }
 export async function localAccessEnabled() {
-  return process.env.CAIRN_ACCESS_MODE !== "restricted";
+  return process.env.CAIRN_ACCESS_MODE === "local";
 }
 export async function accountHeaders(): Promise<Record<string,string>> {
   const token = await sessionToken();
@@ -48,27 +137,11 @@ export const currentAccount = cache(async (): Promise<Account | null> => {
   const token = await sessionToken();
   if (!token && !isLocal) return null;
 
-  const fallbackLocalAccount: Account = {
-    account_id: "acct-local",
-    admin: true,
-    local: true,
-    identities: ["local-operator"],
-    allowance: {
-      limit: null,
-      used: 0,
-      remaining: null,
-      trial_remaining: null,
-      paused: false,
-      request_pending: false,
-      unlimited: true,
-    },
-  };
-
   if (
     !process.env.CAIRN_API_URL ||
-    (!isLocal && (!process.env.CAIRN_API_KEY || process.env.CAIRN_API_KEY === "replace-me"))
+    !process.env.CAIRN_API_KEY || process.env.CAIRN_API_KEY === "replace-me"
   ) {
-    return isLocal ? fallbackLocalAccount : null;
+    return null;
   }
 
   try {
@@ -82,6 +155,7 @@ export const currentAccount = cache(async (): Promise<Account | null> => {
       new URL("/api/web/me", process.env.CAIRN_API_URL),
       {
         headers,
+        redirect: "error",
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       },
@@ -93,15 +167,15 @@ export const currentAccount = cache(async (): Promise<Account | null> => {
     // API server may be offline or booting
   }
 
-  return isLocal ? fallbackLocalAccount : null;
+  return null;
 });
 export async function signedIn() {
-  return true;
+  return !!(await currentAccount());
 }
 export function appOrigin() {
   const url = new URL(process.env.CAIRN_APP_ORIGIN || "http://localhost:3000");
   if (
-    process.env.CAIRN_ACCESS_MODE !== "restricted" ||
+    process.env.CAIRN_ACCESS_MODE === "local" ||
     url.protocol === "https:" ||
     (
       url.protocol === "http:" &&
@@ -114,13 +188,9 @@ export function appOrigin() {
 export function sameOrigin(request: Request) {
   try {
     const origin = request.headers.get("origin");
-    if (!origin) return true;
-    const host = request.headers.get("host");
-    const originUrl = new URL(origin);
-    if (host && originUrl.host === host) return true;
     return origin === appOrigin();
   } catch {
-    return process.env.CAIRN_ACCESS_MODE !== "restricted";
+    return false;
   }
 }
 export function cookieOptions() {
