@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { boundedBody, sameOrigin, signedIn } from "@/lib/auth";
 import { upstream, UpstreamError } from "@/lib/upstream";
-import { isReport } from "@/lib/reports";
+import { isApplicationAudit, isClaimReview, isReport, isRevisionReview } from "@/lib/reports";
 import { reportMarkdown, reportPdf } from "@/lib/export-report";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,13 +31,13 @@ export async function GET(
     );
   const { path } = await params;
   let target = "";
-  if (path.length === 1 && ["me", "admin"].includes(path[0]))
+  if (path.length === 1 && ["me", "admin", "capabilities", "sessions"].includes(path[0]))
     target = `/api/web/${path[0]}`;
   else if (path.length === 1 && path[0] === "ready") target = "/ready";
   else if (path.length === 1 && path[0] === "investigations") {
     const incoming = new URL(request.url).searchParams,
       query = new URLSearchParams();
-    for (const key of ["q", "status", "cursor"])
+    for (const key of ["q", "status", "cursor", "workflow"])
       query.set(key, (incoming.get(key) || "").slice(0, 100));
     target = `/api/web/investigations?${query}`;
   } else if (
@@ -47,13 +47,22 @@ export async function GET(
       (path.length === 3 && ["report", "markdown", "pdf"].includes(path[2])))
   )
     target = `/api/web/investigations/${path[1]}`;
+  if(path.length===3 && path[0]==="investigations" && id.test(path[1]) && path[2]==="conversation") target = "/api/web/"+path.join("/");
   if (!target)
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   try {
     const response = await upstream(target),
       data = await response.json();
-    if (path.length === 3) {
-      if (!isReport(data.result))
+    if (path.length === 3 && path[2] !== "conversation") {
+      if (path[2] === "report" && isRevisionReview(data.result))
+        return new NextResponse(JSON.stringify(data.result, null, 2), {
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Disposition": `attachment; filename="${path[1]}.json"`,
+            "Cache-Control": "no-store",
+          },
+        });
+      if (!isReport(data.result) && !isApplicationAudit(data.result) && !isClaimReview(data.result))
         return NextResponse.json(
           { error: "Report is not available yet." },
           { status: 409 },
@@ -65,8 +74,8 @@ export async function GET(
         format === "report"
           ? JSON.stringify(data.result, null, 2)
           : format === "markdown"
-            ? reportMarkdown(data.result)
-            : new Uint8Array(await reportPdf(data.result));
+            ? reportMarkdown(data.result, path[1])
+            : new Uint8Array(await reportPdf(data.result, path[1]));
       return new NextResponse(body, {
         headers: {
           "Content-Type":
@@ -104,18 +113,20 @@ export async function POST(
   const { path } = await params;
   const submission = path.length === 1 && path[0] === "investigations";
   const accountAction =
-    path.length === 1 && ["admin", "allowance-request"].includes(path[0]);
+    (path.length === 1 && ["admin", "allowance-request"].includes(path[0])) ||
+    (path.length === 2 && path[0] === "chat" && path[1] === "test-endpoint") ||
+    (path.length === 2 && path[0] === "sessions" && path[1] === "revoke-others");
   const jobAction =
     path.length === 3 &&
     path[0] === "investigations" &&
     id.test(path[1]) &&
-    ["cancel", "delete", "share", "revoke"].includes(path[2]);
+    ["cancel", "delete", "share", "revoke", "conversation"].includes(path[2]);
   if (!submission && !accountAction && !jobAction)
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   try {
     const bytes = await boundedBody(
       request,
-      submission ? 11 * 1024 * 1024 : 4096,
+      submission ? 11 * 1024 * 1024 : 16384,
     );
     const type = request.headers.get("content-type") || "application/json";
     if (submission && !type.startsWith("multipart/form-data"))
@@ -141,6 +152,41 @@ export async function POST(
         { error: "The submitted data exceeds the size limit." },
         { status: 413 },
       );
+    return failure(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  if (!(await signedIn()))
+    return NextResponse.json(
+      { error: "Sign in to continue." },
+      { status: 401 },
+    );
+  if (!sameOrigin(request))
+    return NextResponse.json(
+      { error: "Request origin is not allowed." },
+      { status: 403 },
+    );
+  const { path } = await params;
+  if (
+    path.length !== 2 ||
+    path[0] !== "sessions" ||
+    !/^[A-Za-z0-9._-]{4,64}$/.test(path[1])
+  ) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+  try {
+    const response = await upstream(`/api/web/sessions/${encodeURIComponent(path[1])}`, {
+      method: "DELETE",
+    });
+    return NextResponse.json(await response.json(), {
+      status: response.status,
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (error) {
     return failure(error);
   }
 }
