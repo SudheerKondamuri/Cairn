@@ -4,17 +4,13 @@ export class UpstreamError extends Error {
     public status: number,
     message: string,
     public retryAfter?: string,
+    public data?: Record<string, unknown>,
   ) {
     super(message);
   }
 }
 export function upstreamConfigured() {
   if (!process.env.CAIRN_API_URL) return false;
-  if (
-    process.env.CAIRN_ACCESS_MODE === "local" ||
-    process.env.CAIRN_ACCESS_MODE === "open"
-  )
-    return true;
   return (
     !!process.env.CAIRN_API_KEY &&
     process.env.CAIRN_API_KEY !== "replace-me"
@@ -48,20 +44,22 @@ export async function upstream(path: string, init: RequestInit = {}) {
         message = "This investigation was not found.";
       if (response.status === 429)
         message = "The service is busy. Wait before trying again.";
-      if ([400, 409, 403, 503].includes(response.status)) {
+      let parsedData: Record<string, unknown> | undefined;
+      if ([400, 403, 409, 413, 422, 429, 503].includes(response.status)) {
         const data = await response.json().catch(() => null);
-        if (
-          typeof data?.message === "string" ||
-          typeof data?.error === "string"
-        )
-          message = (data.message || data.error).slice(0, 1000);
+        if (data && typeof data === "object" && !Array.isArray(data)) {
+          parsedData = data as Record<string, unknown>;
+          const m = parsedData.message ?? parsedData.error;
+          if (typeof m === "string" && m.trim()) {
+            message = m.slice(0, 1000);
+          }
+        }
       }
       throw new UpstreamError(
-        response.status === 401 || response.status === 403
-          ? 502
-          : response.status,
+        response.status,
         message,
         response.headers.get("retry-after") || undefined,
+        parsedData,
       );
     }
     return response;
