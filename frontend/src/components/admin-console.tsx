@@ -12,7 +12,18 @@ type User = {
 type Admin = {
   accounts: User[];
   trial: { run_limit: number; paused: boolean };
-  jobs: { investigation_id: string; status: string; updated_at: string }[];
+  jobs: { investigation_id: string; status: string; job_kind?: string; updated_at: string }[];
+  telemetry?: {
+    queued_count: number;
+    running_count: number;
+    failed_24h: number;
+    oldest_queued_age_seconds: number | null;
+    pending_cleanup_count: number;
+    scanner_heartbeat_age_seconds: number | null;
+  };
+  capabilities?: {
+    dependencies?: Record<string, string>;
+  };
 };
 export function AdminConsole() {
   const { data, error, reload } = useRemote<Admin>(
@@ -63,11 +74,48 @@ export function AdminConsole() {
       {data && (
         <>
           <section className="content-panel">
-            <h2>Live execution</h2>
+            <h2>Live execution &amp; telemetry</h2>
             <p>
               The deployment allows {data.trial.run_limit} investigations.
-              Per-account grants remain subject to this limit.
+              Per-account grants remain subject to this limit. Private report
+              contents, customer source archives, and chats are never shown here.
             </p>
+            {data.telemetry && (
+              <dl className="capability-list" style={{ marginBlock: "12px" }}>
+                <div>
+                  <dt>Queued jobs</dt>
+                  <dd>{data.telemetry.queued_count}</dd>
+                </div>
+                <div>
+                  <dt>Running jobs</dt>
+                  <dd>{data.telemetry.running_count}</dd>
+                </div>
+                <div>
+                  <dt>Failed jobs (24h)</dt>
+                  <dd>{data.telemetry.failed_24h}</dd>
+                </div>
+                <div>
+                  <dt>Oldest queued age</dt>
+                  <dd>
+                    {data.telemetry.oldest_queued_age_seconds !== null
+                      ? `${data.telemetry.oldest_queued_age_seconds}s`
+                      : "None queued"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Pending cleanup records</dt>
+                  <dd>{data.telemetry.pending_cleanup_count}</dd>
+                </div>
+                <div>
+                  <dt>Scanner heartbeat age</dt>
+                  <dd>
+                    {data.telemetry.scanner_heartbeat_age_seconds !== null
+                      ? `${data.telemetry.scanner_heartbeat_age_seconds}s ago`
+                      : "Not recorded yet"}
+                  </dd>
+                </div>
+              </dl>
+            )}
             <button
               className="subtle-button"
               disabled={busy}
