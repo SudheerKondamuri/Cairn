@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
-import { published, verdictLabel } from "@/lib/reports";
+import { published, publishedAudits, verdictLabel } from "@/lib/reports";
 export function Catalog() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -21,7 +21,9 @@ export function Catalog() {
           <h1>Investigations</h1>
           <p>Follow the claim. Inspect the requests. Question the outcome.</p>
         </div>
-        <span className="record-count">{published.length} published cases</span>
+        <span className="record-count">
+          {published.length + publishedAudits.length} published cases
+        </span>
       </div>
       <div className="catalog-feature">
         <div className="feature-glyph" aria-hidden="true">
@@ -101,6 +103,41 @@ export function Catalog() {
             Clear filters
           </button>
         </div>
+      )}
+      {filter === "all" && !query.trim() && (
+        <section style={{ marginTop: "32px" }} aria-label="Sanitized static audit examples">
+          <h2>Sanitized application audit example</h2>
+          <p className="field-hint" style={{ marginBottom: "12px" }}>
+            Read-only static analysis output from the isolated scanner. Secrets and tokens are redacted.
+          </p>
+          <div className="case-list">
+            {publishedAudits.map((item) => (
+              <Link
+                className="case-row"
+                href={`/investigations/${item.slug}`}
+                key={item.slug}
+              >
+                <div className="case-row-icon">
+                  A<span>{item.version}</span>
+                </div>
+                <div className="case-row-main">
+                  <h3>{item.title}</h3>
+                  <p>{item.description}</p>
+                  <span>
+                    {item.audit.inventory.languages.join(", ")} · Application audit ·{" "}
+                    {item.audit.coverage.headline}
+                  </span>
+                </div>
+                <div className="case-row-end">
+                  <span className="status-badge completed">
+                    {verdictLabel(item.audit.coverage.outcome)}
+                  </span>
+                  <ArrowUpRight size={22} />
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
       <p className="workspace-disclaimer">
         These are selected recordings, not live jobs. A negative finding is
