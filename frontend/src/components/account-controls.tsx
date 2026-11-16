@@ -1,32 +1,30 @@
 "use client";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 import { useRemote } from "@/lib/use-remote";
 import type { Account } from "@/lib/auth";
+function subscribeTheme(notify: () => void) {
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => observer.disconnect();
+}
+
 export function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const saved = localStorage.getItem("cairn-theme");
-    const enabled = saved
-      ? saved === "dark"
-      : window.matchMedia("(prefers-color-scheme: dark)").matches;
-    document.documentElement.dataset.theme = enabled ? "dark" : "light";
-    setDark(enabled);
-  }, []);
+  const dark = useSyncExternalStore(subscribeTheme, () => document.documentElement.dataset.theme === "dark", () => false);
   function toggle() {
-    const next = !dark;
-    setDark(next);
-    localStorage.setItem("cairn-theme", next ? "dark" : "light");
-    document.documentElement.dataset.theme = next ? "dark" : "light";
+    const theme = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("cairn-theme", theme);
   }
   return (
     <button
-      className="sidebar-utility"
+      type="button"
+      className="sidebar-utility account-menu-item"
       onClick={toggle}
       aria-label={dark ? "Use light theme" : "Use dark theme"}
     >
-      {dark ? <Sun size={16} /> : <Moon size={16} />}{" "}
+      {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}{" "}
       {dark ? "Light theme" : "Dark theme"}
     </button>
   );
@@ -71,12 +69,12 @@ export function AccountControls() {
         )}
         <p>
           {isLocal
-            ? "Running in local workspace with your configured Celesto and provider credentials. No run limits apply."
+            ? "Single-owner local mode. Run limits do not apply on loopback."
             : data?.allowance.paused
-              ? "Live investigations are paused. Your reports remain accessible."
+              ? "New submissions are temporarily paused. Your saved reports and exports remain accessible."
               : data?.allowance.trial_remaining === 0
-                ? "The public trial has reached its capacity. Explore recorded cases or run Cairn locally."
-                : "One allowance per live run. Examples are always open."}
+                ? "The hosted trial has reached capacity. Explore recorded cases or run Cairn locally."
+                : "Each newly admitted verification or audit uses one run unit. Viewing, triage, comparison, and chat are always free."}
         </p>
         {error && <p role="alert">{error}</p>}
       </div>
