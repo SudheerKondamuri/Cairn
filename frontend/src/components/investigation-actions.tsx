@@ -1,12 +1,20 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { isReport, formatDate } from "@/lib/reports";
+import {
+  isApplicationAudit,
+  isClaimReview,
+  isReport,
+  isRevisionReview,
+  formatDate,
+} from "@/lib/reports";
 import { reportMarkdown } from "@/lib/export-report";
 export function InvestigationActions({
   id,
   status,
   result,
+  sharePreview,
+  expiresAt,
   events,
   cancelRequested,
   shared,
@@ -15,6 +23,8 @@ export function InvestigationActions({
   id: string;
   status: string;
   result: unknown;
+  sharePreview?: unknown;
+  expiresAt?: string;
   events: { message: string; created_at: string }[];
   cancelRequested: boolean;
   shared: boolean;
@@ -22,7 +32,7 @@ export function InvestigationActions({
 }) {
   const [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
-    [sharePreview, setSharePreview] = useState(false),
+    [shareOpen, setShareOpen] = useState(false),
     [shareUrl, setShareUrl] = useState("");
   const router = useRouter();
   const [clock,setClock]=useState(()=>Date.now());
@@ -38,7 +48,7 @@ export function InvestigationActions({
       if (!r.ok) throw new Error(data.error);
       if (action === "share") {
         setShareUrl(`${location.origin}/shared/${data.token}`);
-        setSharePreview(false);
+        setShareOpen(false);
       }
       if (action === "revoke") setShareUrl("");
       if (action === "delete") {
@@ -47,7 +57,7 @@ export function InvestigationActions({
       }
       setMessage(
         action === "cancel"
-          ? "Cancellation requested. Cleanup finishes before the job stops."
+          ? "Cancellation recorded."
           : action === "revoke"
             ? "Sharing link revoked."
             : "Sharing link created.",
@@ -61,18 +71,51 @@ export function InvestigationActions({
   }
   async function copy() {
     try {
-      if (isReport(result)) {
-        await navigator.clipboard.writeText(reportMarkdown(result));
-        setMessage("Engineering ticket copied.");
+      if (isReport(result) || isApplicationAudit(result) || isClaimReview(result)) {
+        await navigator.clipboard.writeText(reportMarkdown(result, id));
+        setMessage("Engineering report copied.");
       }
     } catch {
       setMessage("Clipboard access failed. Download Markdown instead.");
     }
   }
+  async function copyDiagnostics() {
+    try {
+      await navigator.clipboard.writeText(
+        JSON.stringify(
+          {
+            app_version: "cairn-next",
+            investigation_id: id,
+            status,
+            timestamp: new Date().toISOString(),
+          },
+          null,
+          2,
+        ),
+      );
+      setMessage("Nonsecret diagnostics copied.");
+    } catch {
+      setMessage("Clipboard unavailable for diagnostics copy.");
+    }
+  }
   const active = ["queued", "running"].includes(status);
   return (
-    <section className="investigation-utilities">
-      {events.length > 0 && <p className="elapsed-time">{["queued","running"].includes(status) ? `Elapsed since acceptance: ${Math.max(0,Math.floor((clock-new Date(events[0].created_at).getTime())/1000))}s` : "Investigation activity retained below."}</p>}
+    <section id="report-actions" className="investigation-utilities">
+      <div className="utility-panel-head">
+        <h2>Exports, sharing &amp; retention</h2>
+        {!active && (expiresAt || events.length > 0) && (
+          <p className="elapsed-time">
+            {expiresAt
+              ? `Retained until ${formatDate(expiresAt)}.`
+              : "Investigation activity retained below."}
+          </p>
+        )}
+      </div>
+      {active && events.length > 0 && (
+        <p className="elapsed-time">
+          Elapsed since acceptance: {Math.max(0, Math.floor((clock - new Date(events[0].created_at).getTime()) / 1000))}s
+        </p>
+      )}
       <div className="report-actions">
         {active ? (
           <button
@@ -98,7 +141,7 @@ export function InvestigationActions({
             Delete report
           </button>
         )}
-        {status === "completed" && isReport(result) && (
+        {status === "completed" && (isReport(result) || isApplicationAudit(result) || isClaimReview(result)) && (
           <>
             <a
               className="subtle-button"
@@ -113,11 +156,14 @@ export function InvestigationActions({
               Download PDF
             </a>
             <button className="subtle-button" onClick={copy}>
-              Copy engineering ticket
+              Copy engineering summary
             </button>
+          </>
+        )}
+        {status === "completed" && (isReport(result) || isRevisionReview(result) || isApplicationAudit(result) || isClaimReview(result)) && <>
             <button
               className="subtle-button"
-              onClick={() => setSharePreview(!sharePreview)}
+              onClick={() => setShareOpen(!shareOpen)}
             >
               Share report
             </button>
@@ -130,21 +176,22 @@ export function InvestigationActions({
                 Revoke sharing link
               </button>
             )}
-          </>
-        )}
+          </>}
+        <button type="button" className="text-button" onClick={copyDiagnostics}>
+          Copy diagnostics
+        </button>
       </div>
-      {sharePreview && (
+      {shareOpen && (
         <div className="share-preview">
           <h2>Review before sharing</h2>
           <p>
-            Anyone with the link can read the entire report shown above,
-            including its claim, payloads, response bodies, source hash and any
-            source snippets. Your source archive and account details are
-            excluded. Creating a new link revokes the previous one.
+            Anyone with the link can read the exact redacted projection shown below
+            {expiresAt ? ` until ${formatDate(expiresAt)}` : " until revoked or expired"}.
+            Your private conversation and source uploads remain outside shared links.
           </p>
           <details>
             <summary>Preview the exact report data</summary>
-            <pre>{JSON.stringify(result, null, 2)}</pre>
+            <pre>{JSON.stringify(sharePreview || result, null, 2)}</pre>
           </details>
           <button
             className="button primary-button"
