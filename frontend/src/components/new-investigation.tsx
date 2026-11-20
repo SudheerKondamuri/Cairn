@@ -7,30 +7,147 @@ import {
   ArrowRight,
   Check,
   FileArchive,
+  GitBranch,
+  RefreshCw,
   Upload,
 } from "lucide-react";
+import { useRemote } from "@/lib/use-remote";
+import { safeRandomUUID } from "@/lib/reports";
 const exampleReport =
   "Investigate command injection in the Northstar Diagnostics API. The GET /api/v1/diagnostics/resolve endpoint accepts a host parameter which may be interpolated into a shell command. Inspect the supplied source, identify the actual route, and test whether harmless marker evidence can reproduce the claim. Distinguish a negative result from a setup failure.";
 
-function safeRandomUUID(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => {
-    const n = Number(c);
-    const rnd =
-      typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function"
-        ? crypto.getRandomValues(new Uint8Array(1))[0]
-        : Math.floor(Math.random() * 256);
-    return (n ^ (rnd & (15 >> (n / 4)))).toString(16);
-  });
+type AuthorizedRepo = {
+  id: number;
+  full_name: string;
+  default_branch: string;
+};
+
+const stopRepoPolling = () => true;
+
+function ConnectedRepoPicker({
+  githubAvailable,
+  selectedId,
+  refValue,
+  onSelectRepo,
+  onChangeRef,
+}: {
+  githubAvailable: boolean;
+  selectedId: number;
+  refValue: string;
+  onSelectRepo: (repo: AuthorizedRepo | null) => void;
+  onChangeRef: (value: string) => void;
+}) {
+  const { data, error, loading, reload } = useRemote<{
+    connected: boolean;
+    install: string | null;
+    repositories: AuthorizedRepo[];
+  }>("/api/repositories", 15000, stopRepoPolling);
+
+  const selectedRepo = data?.repositories.find((r) => r.id === selectedId) || null;
+
+  return (
+    <div className="github-fields">
+      {loading && !data && <p role="status">Loading connected repositories…</p>}
+      {error && (
+        <p role="alert" className="form-error">
+          {error}{" "}
+          <button type="button" className="text-button" onClick={reload}>
+            Retry
+          </button>
+        </p>
+      )}
+      {githubAvailable && ((data && !data.connected) || error) && (
+        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginBlock: "8px" }}>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a className="subtle-button" href="/api/auth/github?link=1">
+            Connect GitHub
+          </a>
+          <span className="field-hint">
+            Authorize Cairn’s GitHub App to select private or organization repositories.
+          </span>
+        </div>
+      )}
+      {!githubAvailable && !data?.connected && (
+        <p className="field-hint">
+          GitHub App access is not configured on this deployment.
+        </p>
+      )}
+      {data?.connected && (
+        <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap", marginBottom: "10px" }}>
+          <button
+            type="button"
+            className="subtle-button"
+            disabled={loading}
+            onClick={reload}
+          >
+            <RefreshCw size={14} />
+            Refresh repositories
+          </button>
+          {data.install && (
+            <a href={data.install} className="text-button">
+              Manage repository access on GitHub
+            </a>
+          )}
+        </div>
+      )}
+      {data?.connected && !data.repositories.length && (
+        <p className="field-hint">
+          No repositories are available in this GitHub App installation yet.
+          Grant access to one or more repositories on GitHub, then refresh.
+        </p>
+      )}
+      {data?.connected && !!data.repositories.length && (
+        <>
+          <label htmlFor="connected-repo">Authorized repository</label>
+          <select
+            id="connected-repo"
+            value={selectedId || ""}
+            onChange={(e) => {
+              const id = Number(e.target.value);
+              const repo = data.repositories.find((r) => r.id === id) || null;
+              onSelectRepo(repo);
+              onChangeRef("");
+            }}
+          >
+            <option value="">Select a repository</option>
+            {data.repositories.map((repo) => (
+              <option key={repo.id} value={repo.id}>
+                {repo.full_name}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="connected-ref">Branch, tag, or commit · optional</label>
+          <input
+            id="connected-ref"
+            placeholder={selectedRepo?.default_branch || "Default branch"}
+            value={refValue}
+            onChange={(e) => onChangeRef(e.target.value)}
+            maxLength={200}
+          />
+        </>
+      )}
+      <p className="field-hint">
+        Cairn resolves the selected branch or tag to its exact 40-character
+        commit SHA, downloads up to 10 MiB into the control plane, and launches
+        the investigation inside an isolated Celesto guest.
+      </p>
+    </div>
+  );
 }
 
-export function NewInvestigation({ isLocal = false }: { isLocal?: boolean } = {}) {
+export function NewInvestigation({
+  isLocal = false,
+  githubAvailable = false,
+}: {
+  isLocal?: boolean;
+  githubAvailable?: boolean;
+} = {}) {
   const router = useRouter();
   const [sourceType, setSourceType] = useState("upload");
   const [githubUrl, setGithubUrl] = useState("");
   const [githubRef, setGithubRef] = useState("");
+  const [connectedRepo, setConnectedRepo] = useState<AuthorizedRepo | null>(null);
+  const [connectedRef, setConnectedRef] = useState("");
   const submissionKey = useRef("");
   const [step, setStep] = useState(0);
   const [report, setReport] = useState("");
@@ -93,14 +210,17 @@ export function NewInvestigation({ isLocal = false }: { isLocal?: boolean } = {}
           (!file ||
             !/\.(tar\.gz|tgz)$/i.test(file.name) ||
             file.size === 0 ||
-            file.size > 50 * 1024 * 1024)) ||
+            file.size > 10 * 1024 * 1024)) ||
           (sourceType === "github" &&
             !/^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/.test(githubUrl)) ||
+          (sourceType === "github_app" && !connectedRepo) ||
           !report.trim() ||
           report.length > 20_000)
       )
         throw new Error(
-          "Choose a nonempty source archive up to 50 MiB and enter a report.",
+          sourceType === "github_app"
+            ? "Select an authorized repository and enter a vulnerability report."
+            : "Choose a nonempty source archive up to 10 MiB and enter a report.",
         );
       if (step === 1) manifest();
       setStep(step + 1);
@@ -131,25 +251,48 @@ export function NewInvestigation({ isLocal = false }: { isLocal?: boolean } = {}
     } finally { setBusy(false); }
   }
   async function submit() {
-    if (busy || !confirmed || (sourceType === "upload" && !file) || uncertain)
+    if (
+      busy ||
+      !confirmed ||
+      (sourceType === "upload" && !file) ||
+      (sourceType === "github_app" && !connectedRepo) ||
+      uncertain
+    )
       return;
     setError("");
     setBusy(true);
     try {
-      const form = new FormData();
-      if (sourceType === "upload" && file) form.set("source", file);
-      else {
-        form.set("github_url", githubUrl);
-        form.set("github_ref", githubRef);
-      }
       if (!submissionKey.current) submissionKey.current = safeRandomUUID();
-      form.set("report", report);
-      form.set("manifest", JSON.stringify(manifest()));
-      const response = await fetch("/api/operator/investigations", {
-        method: "POST",
-        headers: { "Idempotency-Key": submissionKey.current },
-        body: form,
-      });
+      let response: Response;
+      if (sourceType === "github_app" && connectedRepo) {
+        response = await fetch("/api/repositories/investigate", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": submissionKey.current,
+          },
+          body: JSON.stringify({
+            repo: connectedRepo.id,
+            ref: connectedRef,
+            report,
+            manifest: manifest(),
+          }),
+        });
+      } else {
+        const form = new FormData();
+        if (sourceType === "upload" && file) form.set("source", file);
+        else {
+          form.set("github_url", githubUrl);
+          form.set("github_ref", githubRef);
+        }
+        form.set("report", report);
+        form.set("manifest", JSON.stringify(manifest()));
+        response = await fetch("/api/operator/investigations", {
+          method: "POST",
+          headers: { "Idempotency-Key": submissionKey.current },
+          body: form,
+        });
+      }
       const data = await response.json().catch(() => {
         setUncertain(true);
         throw new Error(
@@ -191,7 +334,7 @@ export function NewInvestigation({ isLocal = false }: { isLocal?: boolean } = {}
       </Link>
       <div className="page-heading">
         <div>
-          <h1>Start with a claim.</h1>
+          <h2>Source-based investigation</h2>
           <p>Supply the source and tell Cairn what to investigate.</p>
         </div>
       </div>
@@ -234,9 +377,20 @@ export function NewInvestigation({ isLocal = false }: { isLocal?: boolean } = {}
                 onChange={(e) => setSourceType(e.target.value)}
               >
                 <option value="upload">Upload archive</option>
+                {!isLocal && (
+                  <option value="github_app">Connected GitHub repository</option>
+                )}
                 <option value="github">Public GitHub repository</option>
               </select>
-              {sourceType === "github" ? (
+              {sourceType === "github_app" ? (
+                <ConnectedRepoPicker
+                  githubAvailable={githubAvailable}
+                  selectedId={connectedRepo?.id || 0}
+                  refValue={connectedRef}
+                  onSelectRepo={setConnectedRepo}
+                  onChangeRef={setConnectedRef}
+                />
+              ) : sourceType === "github" ? (
                 <div className="github-fields">
                   <label htmlFor="github-url">Public repository URL</label>
                   <input
@@ -255,7 +409,7 @@ export function NewInvestigation({ isLocal = false }: { isLocal?: boolean } = {}
                     maxLength={200}
                   />
                   <p className="field-hint">
-                    Import limit: 50 MiB compressed. Use a commit for
+                    Import limit: 10 MiB compressed. Use a commit for
                     reproducible source. Repository access does not grant
                     permission to investigate it.
                   </p>
@@ -384,15 +538,21 @@ export function NewInvestigation({ isLocal = false }: { isLocal?: boolean } = {}
             <>
               <h2>Ready for investigation?</h2>
               <div className="review-source">
-                <FileArchive size={24} />
+                {sourceType === "github_app" ? <GitBranch size={24} /> : <FileArchive size={24} />}
                 <div>
                   <strong>
-                    {sourceType === "github" ? githubUrl : file?.name}
+                    {sourceType === "github_app"
+                      ? connectedRepo?.full_name
+                      : sourceType === "github"
+                        ? githubUrl
+                        : file?.name}
                   </strong>
                   <span>
-                    {sourceType === "github"
-                      ? githubRef
-                      : `${((file?.size || 0) / 1024).toFixed(1)} KiB`}
+                    {sourceType === "github_app"
+                      ? connectedRef || connectedRepo?.default_branch || "Default branch"
+                      : sourceType === "github"
+                        ? githubRef || "Default branch"
+                        : `${((file?.size || 0) / 1024).toFixed(1)} KiB`}
                   </span>
                 </div>
               </div>
