@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import {
   ArrowLeft,
   Clock,
@@ -8,25 +8,43 @@ import {
   RefreshCw,
   Terminal,
   XCircle,
-  CheckCircle2,
-  Cpu,
-  Layers,
 } from "lucide-react";
 import { useRemote } from "@/lib/use-remote";
-import { formatDate, isReport } from "@/lib/reports";
+import { RevisionReport } from "./revision-report";
+import { ReportConversation } from "./report-conversation";
+import {
+  formatDate,
+  isApplicationAudit,
+  isClaimReview,
+  isReport,
+  isRevisionReview,
+  type ComparableBaseline,
+  type FindingTriageState,
+  type TriageEvent,
+} from "@/lib/reports";
 import { InvestigationActions } from "./investigation-actions";
+import { AuditReportView } from "./audit-report-view";
+import { ClaimReviewView } from "./claim-review-view";
 import { ReportView } from "./report-view";
 
 type RecordData = {
   investigation_id: string;
   status: string;
+  job_kind?: string;
+  workflow?: string;
+  stage_name?: string | null;
   report: string;
   manifest: unknown;
   result: unknown;
+  findings_state?: FindingTriageState[];
+  triage_events?: TriageEvent[];
+  comparable_baselines?: ComparableBaseline[];
   error: string | null;
   created_at: string;
   updated_at: string;
-  events: { message: string; created_at: string }[];
+  expires_at?: string;
+  share_preview?: unknown;
+  events: { message: string; stage?: string | null; created_at: string }[];
   cancel_requested: boolean;
   shared: boolean;
 };
@@ -35,28 +53,32 @@ const isTerminal = (data: RecordData) =>
   ["completed", "failed", "cancelled"].includes(data.status);
 
 export function OperatorDetail({ id }: { id: string }) {
-  const { data, error, loading, reload, updated } = useRemote<RecordData>(
+  const { data, error, loading, reload } = useRemote<RecordData>(
     `/api/operator/investigations/${id}`,
     2_500,
     isTerminal,
   );
 
   const [clock, setClock] = useState(() => Date.now());
+  const [cancelError,setCancelError] = useState("");
   const [cancelling, setCancelling] = useState(false);
 
+  const running = data && ["queued","running"].includes(data.status);
   useEffect(() => {
-    if (!data || !["queued", "running"].includes(data.status)) return;
+    if (!running) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [data?.status]);
+  }, [running]);
 
   async function cancelInvestigation() {
     setCancelling(true);
     try {
-      await fetch(`/api/operator/investigations/${id}/cancel`, { method: "POST" });
+      setCancelError("");
+      const response = await fetch(`/api/operator/investigations/${id}/cancel`, { method: "POST" });
+      if (!response.ok) throw Error((await response.json()).error);
       reload();
-    } catch {
-      // Ignored
+    } catch (error) {
+      setCancelError(error instanceof Error ? error.message : "Cancellation failed.");
     } finally {
       setCancelling(false);
     }
@@ -85,26 +107,69 @@ export function OperatorDetail({ id }: { id: string }) {
 
   if (!data) return null;
 
-  // Case 1: Finished with full Report
-  if (data.status === "completed" && isReport(data.result)) {
+  if (data.status === "completed" || (data.status === "failed" && (isReport(data.result) || isApplicationAudit(data.result) || isClaimReview(data.result)))) {
+    const download = `/api/operator/investigations/${id}/report`;
     return (
       <>
-        <ReportView
-          report={data.result}
-          title="Investigation result"
-          recorded={false}
-          back="/operator"
-          download={`/api/operator/investigations/${id}/report`}
-        />
-        <InvestigationActions
-          id={id}
-          status={data.status}
-          result={data.result}
-          events={data.events || []}
-          cancelRequested={data.cancel_requested}
-          shared={data.shared}
-          reload={reload}
-        />
+        {data.status === "failed" && <p role="alert" className="error-notice">Execution interrupted. {data.error || "Partial evidence is available below."}</p>}
+        {isReport(data.result) ? (
+          <ReportView report={data.result} title="Investigation result" recorded={false} back="/operator" download={download}/>
+        ) : isApplicationAudit(data.result) ? (
+          <Suspense fallback={<div className="loading-state" role="status">Loading audit report…</div>}>
+            <AuditReportView
+              audit={data.result}
+              auditId={id}
+              findingsState={data.findings_state || []}
+              triageEvents={data.triage_events || []}
+              comparableBaselines={data.comparable_baselines || []}
+              onReload={reload}
+              download={download}
+              back="/operator"
+            />
+          </Suspense>
+        ) : isClaimReview(data.result) ? (
+          <ClaimReviewView
+            review={data.result}
+            reviewId={id}
+            download={download}
+            back="/operator"
+          />
+        ) : isRevisionReview(data.result) ? (
+          <RevisionReport report={data.result} download={download}/>
+        ) : (
+          <div className="error-notice" role="alert">The saved result has an unsupported format.</div>
+        )}
+        {(isReport(data.result) || isRevisionReview(data.result) || isApplicationAudit(data.result) || isClaimReview(data.result)) && (
+          <div className="report-bottom-workbench">
+            <Suspense fallback={null}>
+              <ReportConversation id={id} />
+            </Suspense>
+            <InvestigationActions
+              id={id}
+              status={data.status}
+              result={data.result}
+              sharePreview={data.share_preview}
+              expiresAt={data.expires_at}
+              events={data.events || []}
+              cancelRequested={data.cancel_requested}
+              shared={data.shared}
+              reload={reload}
+            />
+          </div>
+        )}
+        {!(isReport(data.result) || isRevisionReview(data.result) || isApplicationAudit(data.result) || isClaimReview(data.result)) && (
+          <InvestigationActions
+            id={id}
+            status={data.status}
+            result={data.result}
+            sharePreview={data.share_preview}
+            expiresAt={data.expires_at}
+            events={data.events || []}
+            cancelRequested={data.cancel_requested}
+            shared={data.shared}
+            reload={reload}
+          />
+        )}
       </>
     );
   }
@@ -152,13 +217,25 @@ export function OperatorDetail({ id }: { id: string }) {
             <div className="detail-label" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span className={`status-badge ${data.status}`}>
                 <span className="live-pulse-dot" />
-                {data.status === "queued" ? "Queued in scheduler" : "MicroVM execution active"}
+                {data.status === "queued" ? "Queued in scheduler" : "Worker active"}
               </span>
               <span>Started {formatDate(data.created_at)}</span>
             </div>
-            <h1>{data.status === "queued" ? "Waiting for sandbox allocation" : "Investigation in progress"}</h1>
+            <h1>
+              {data.status === "queued"
+                ? data.job_kind === "claim_review" || data.job_kind === "application_audit"
+                  ? "Waiting for offline scanner"
+                  : "Waiting for sandbox allocation"
+                : data.job_kind === "claim_review"
+                  ? "Claim verification in progress"
+                  : data.job_kind === "application_audit"
+                    ? "Application audit in progress"
+                    : "Investigation in progress"}
+            </h1>
             <p>
-              Execution is isolated inside a dedicated Celesto Firecracker microVM. Telemetry updates automatically.
+              {data.job_kind === "claim_review" || data.job_kind === "application_audit"
+                ? "Snapshot is inspected strictly as data inside Cairn's non-root offline scanner. Status updates automatically."
+                : "Execution is isolated inside a dedicated Celesto Firecracker microVM. Telemetry updates automatically."}
             </p>
             <code className="detail-id">{id}</code>
           </div>
@@ -190,18 +267,18 @@ export function OperatorDetail({ id }: { id: string }) {
               style={{ color: "var(--accent)" }}
             >
               <XCircle size={14} />
-              {data.cancel_requested || cancelling ? "Cancelling…" : "Cancel run"}
+              {data.cancel_requested || cancelling ? "Cancelling…" : "Cancel investigation"}
             </button>
           </div>
         </div>
 
-        {/* Visual 5-Stage Pipeline */}
+        {cancelError && <p role="alert" className="error-notice">{cancelError}</p>}
         <div className="live-pipeline-bar">
           {[
             { num: "01", name: "Sandbox Boot", desc: "Firecracker KVM" },
             { num: "02", name: "Dependencies", desc: "Package setup" },
             { num: "03", name: "Application", desc: "Process & port" },
-            { num: "04", name: "Security Audit", desc: "Dynamic probe" },
+            { num: "04", name: "Claim review", desc: "Dynamic probe" },
             { num: "05", name: "Verification", desc: "Independent check" },
           ].map((stage, idx) => {
             const stepNum = idx + 1;
@@ -312,7 +389,7 @@ export function OperatorDetail({ id }: { id: string }) {
             </span>
             <span>{formatDate(data.updated_at)}</span>
           </div>
-          <h1>{data.status === "cancelled" ? "Investigation Cancelled" : "Investigation Interrupted"}</h1>
+          <h1>{data.status === "cancelled" ? "Investigation cancelled" : "Investigation Interrupted"}</h1>
           <code className="detail-id">{id}</code>
         </div>
         <button className="subtle-button" disabled={loading} onClick={reload}>
@@ -325,8 +402,8 @@ export function OperatorDetail({ id }: { id: string }) {
         <h2>{data.status === "cancelled" ? "Run halted by user request" : "Execution halted with an error"}</h2>
         <p>
           {data.status === "cancelled"
-            ? "The investigation was cancelled. Sandbox cleanup was performed."
-            : "Review the recorded error below. The sandbox environment has been torn down."}
+            ? "The cancellation request was recorded. See the activity log for the last reported event."
+            : "Review the recorded error and last activity below."}
         </p>
         {data.error && <pre className="recorded-error">{data.error}</pre>}
       </div>
