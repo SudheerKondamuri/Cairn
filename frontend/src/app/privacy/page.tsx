@@ -37,15 +37,16 @@ export default async function Page() {
           include source snippets. Only submit material you are permitted to
           process this way. Remove credentials before uploading.
         </p>
-        <h2>Retention and sharing</h2>
+        <p>GitHub revision reviews save the repository name, commit, claim and up to 100 check results. Report conversations use local evidence lookup by default. Choosing the configured model or supplying your own endpoint sends the question, recent model-mode questions, and selected report facts for that request; custom endpoint credentials are never stored in Cairn. Conversation history is private and expires with the report.</p>
+        <h2>Retention, deletion &amp; backups</h2>
         <p>
-          Source archives are removed after execution. Reports are available for
-          30 days, and you can delete a finished report sooner. Reports may
-          contain payloads, response bodies, and source snippets. Sharing is
-          optional: review the exact report before creating a link. Anyone
-          holding that link can read it until you revoke it or the report
-          expires. Quota and account records are retained to enforce trial
-          limits.
+          Source archives are removed immediately when analysis finishes. Saved
+          reports expire after 30 days, and owners can delete individual reports
+          or their entire workspace earlier from <Link href="/operator/settings">Settings</Link>.
+          Workspace deletion revokes sessions and share links immediately, cancels
+          active runs, purges report/chat/triage rows, and records a nonsecret
+          deletion receipt. Note that immutable database backups taken prior to deletion
+          retain snapshot-era records until backup expiry or a post-restore sweep.
         </p>
         <h2>Administration</h2>
         <p>
