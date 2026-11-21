@@ -1,0 +1,27 @@
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./page.tsx";
+
+:root {
+  --bg-primary: #0a0e0f;
+  --bg-surface: #12171a;
+  --bg-surface-raised: #1a2124;
+  --text-primary: #f2f4f3;
+  --text-secondary: #8a9290;
+  --text-tertiary: #5c6462;
+  --accent-verified: #38f2b8;
+  --accent-alert: #ff5a3c;
+  --border-subtle: #22292c;
+}
+
+/* Tailwind v4 theme extensions. Preflight is intentionally omitted to preserve the workspace layout. */
+@theme inline {
+  --color-cairn-base: var(--bg-primary);
+  --color-cairn-surface: var(--bg-surface);
+  --color-cairn-raised: var(--bg-surface-raised);
+  --color-cairn-ink: var(--text-primary);
+  --color-cairn-secondary: var(--text-secondary);
+  --color-cairn-tertiary: var(--text-tertiary);
+  --color-cairn-verified: var(--accent-verified);
+  --color-cairn-alert: var(--accent-alert);
+  --color-cairn-border: var(--border-subtle);
+}
