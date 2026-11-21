@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { upstream, UpstreamError } from "@/lib/upstream";
-import { isReport } from "@/lib/reports";
+import { RevisionReport } from "@/components/revision-report";
+import { ClaimReviewView } from "@/components/claim-review-view";
+import { isClaimReview, isRevisionReview, isReport } from "@/lib/reports";
 import { ReportView } from "@/components/report-view";
 import { WorkspaceShell } from "@/components/workspace-shell";
 export const dynamic = "force-dynamic";
@@ -23,6 +25,8 @@ export default async function Page({
     if (e instanceof UpstreamError && e.status === 404) notFound();
     throw e;
   }
+  if (isRevisionReview(report)) return <WorkspaceShell><RevisionReport report={report} download={`/shared/${token}/download`}/></WorkspaceShell>;
+  if (isClaimReview(report)) return <WorkspaceShell><p className="notice">Shared by its owner. This link may be revoked and expires with the report.</p><ClaimReviewView review={report} download={`/shared/${token}/download`} back="/" /></WorkspaceShell>;
   if (!isReport(report)) notFound();
   return (
     <WorkspaceShell>
