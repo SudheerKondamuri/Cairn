@@ -74,8 +74,15 @@ def test_health_does_not_open_lazy_database_connection() -> None:
     assert calls == []
 
 
+def service_client(repository, **config):
+    app = create_app({"TESTING": True, "API_KEY": "test-service", **config},repository=repository)
+    client = app.test_client()
+    client.environ_base["HTTP_X_CAIRN_API_KEY"] = "test-service"
+    return client
+
+
 def test_ready_checks_the_ledger_dependency() -> None:
-    ready_client = create_app({"TESTING": True}, repository=MemoryRepository()).test_client()
+    ready_client = service_client(MemoryRepository())
     ready = ready_client.get("/ready")
     assert ready.status_code == 200
     assert ready.get_json() == {"status": "ready"}
@@ -84,7 +91,7 @@ def test_ready_checks_the_ledger_dependency() -> None:
         def list_runs(self) -> list[dict[str, object]]:
             raise RepositoryError("database unavailable")
 
-    broken_client = create_app({"TESTING": True}, repository=BrokenRepository()).test_client()
+    broken_client = service_client(BrokenRepository())
     not_ready = broken_client.get("/ready")
     assert not_ready.status_code == 503
     assert not_ready.get_json() == {"status": "not_ready", "error": "database unavailable"}
@@ -92,7 +99,7 @@ def test_ready_checks_the_ledger_dependency() -> None:
 
 def test_run_endpoints_return_an_array_and_round_trip() -> None:
     repository = MemoryRepository()
-    client = create_app({"TESTING": True}, repository=repository).test_client()
+    client = service_client(repository)
 
     assert client.get("/api/runs").get_json() == []
     invalid = client.post("/api/runs", json={**VALID_PAYLOAD, "execution_target": "host"})
@@ -139,11 +146,7 @@ def _source_tar_bytes() -> bytes:
 
 def test_investigation_endpoint_accepts_source_report_and_manifest(tmp_path) -> None:
     repository = InvestigationMemoryRepository()
-    app = create_app(
-        {"TESTING": True, "UPLOAD_ROOT": str(tmp_path)},
-        repository=repository,
-    )
-    client = app.test_client()
+    client = service_client(repository, UPLOAD_ROOT=str(tmp_path))
     response = client.post(
         "/api/investigations",
         data={
@@ -174,11 +177,8 @@ def test_investigation_endpoint_accepts_source_report_and_manifest(tmp_path) -> 
 
 
 def test_investigation_endpoint_rejects_missing_source(tmp_path) -> None:
-    app = create_app(
-        {"TESTING": True, "UPLOAD_ROOT": str(tmp_path)},
-        repository=InvestigationMemoryRepository(),
-    )
-    response = app.test_client().post(
+    client = service_client(InvestigationMemoryRepository(), UPLOAD_ROOT=str(tmp_path))
+    response = client.post(
         "/api/investigations",
         data={"report": "missing source", "manifest": "{}"},
     )
@@ -228,16 +228,7 @@ def test_ready_rejects_placeholder_production_auth_key() -> None:
 
 
 def test_api_rate_limit_returns_retry_after(tmp_path) -> None:
-    app = create_app(
-        {
-            "TESTING": True,
-            "UPLOAD_ROOT": str(tmp_path),
-            "API_RATE_LIMIT": 1,
-            "API_RATE_WINDOW_S": 60,
-        },
-        repository=MemoryRepository(),
-    )
-    client = app.test_client()
+    client = service_client(MemoryRepository(), UPLOAD_ROOT=str(tmp_path), API_RATE_LIMIT=1, API_RATE_WINDOW_S=60)
 
     assert client.get("/api/runs").status_code == 200
     limited = client.get("/api/runs")
