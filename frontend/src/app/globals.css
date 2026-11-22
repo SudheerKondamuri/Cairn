@@ -1131,7 +1131,8 @@
     color: #b7c3ad;
     margin-bottom: 15px;
   }
-  .footer-top a {
+  .footer-top a.footer-primary-cta,
+  .footer-top > div > a:first-of-type {
     font-family: var(--display);
     font-size: clamp(26px, 3vw, 42px);
     display: inline-flex;
@@ -1139,6 +1140,24 @@
     gap: 24px;
     line-height: 1.2;
     letter-spacing: -0.035em;
+  }
+  .footer-tool-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    font-size: 14px;
+    color: #d6dfd2;
+  }
+  .footer-tool-links a {
+    font-family: var(--body);
+    font-size: 14px;
+    letter-spacing: normal;
+    line-height: 1.5;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    gap: 6px;
   }
   .footer-top a svg {
     transition: transform 220ms var(--ease);
