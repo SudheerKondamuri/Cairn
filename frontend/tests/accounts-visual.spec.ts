@@ -10,9 +10,12 @@ test("new account screens render at desktop and phone sizes",async({page},info)=
   await page.screenshot({path:`../.impeccable/review/accounts/signin-${width}.png`,fullPage:true});
   await login(page,"browser-admin");
   for(const [name,path] of [["workspace","/operator"],["source","/operator/investigations/new"],["admin","/operator/admin"]]){
-   await page.goto(path);await expect(page.locator(".allowance-strip strong")).toContainText("investigations available");
+   await page.goto(path);
+   if(name==="workspace")await expect(page.locator(".allowance-strip strong")).toContainText("investigations available");
+   if(name==="admin")await expect(page.getByRole("heading",{name:"Trial operations."})).toBeVisible();
+   if(name==="source")await expect(page.getByRole("heading",{name:"Verify a report"})).toBeVisible();
    await page.evaluate(()=>document.fonts.ready);
-   if(name==="source")await page.getByLabel("Source location").selectOption("github");
+   if(name==="source"){await page.getByText("Advanced · Live VM reproduction (legacy Celesto sandbox)").click();await page.getByLabel("Source location").selectOption("github");}
    await page.screenshot({path:`../.impeccable/review/accounts/${name}-${width}.png`,fullPage:true});
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
