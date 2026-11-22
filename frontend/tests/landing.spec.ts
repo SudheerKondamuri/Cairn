@@ -1,164 +1,149 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import vulnerable from "../public/evidence/northstar-vulnerable.json";
-import patched from "../public/evidence/northstar-patched.json";
+import original from "../public/evidence/flask-sample-audit.json";
+import retest from "../public/evidence/flask-sample-retest.json";
 
-test("recorded comparison preserves each report's evidence and downloads", async ({
+test("the same recorded check opens the right evidence before and after the fix", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Security claims.Meet reality.",
+  const map = page.getByRole("figure", {
+    name: "Interactive Northstar audit map",
+  });
+  await expect(map.getByRole("button")).toHaveCount(original.checks.length);
+  const observation = map.locator("#check-observation");
+  const cookieFinding = original.findings.find(
+    (f) => f.rule_id === "SRC-FLASK-COOKIE",
+  )!;
+  await expect(map).toContainText(original.source.content_digest.slice(0, 8));
+  await expect(observation).toContainText("disables the Secure flag");
+  await map.getByRole("link", { name: "Inspect report" }).click();
+  await expect(page).toHaveURL(
+    new RegExp("northstar-config-audit[?]finding=" + cookieFinding.id),
   );
-  await page.getByRole("link", { name: "See it investigate" }).click();
-  await expect(page).toHaveURL(/#investigation$/);
   await expect(
-    page.getByRole("heading", { name: "Command injection verified" }),
+    page.getByText(cookieFinding.title, { exact: true }).first(),
   ).toBeVisible();
-  await page.getByRole("button", { name: "View provenance" }).click();
-  await expect(page.locator(".provenance")).toContainText(
-    vulnerable.evidence.source_hash,
-  );
-  await page.getByRole("tab", { name: "Patched" }).click();
   await expect(
-    page.getByRole("heading", { name: "Claim not reproduced" }),
-  ).toBeVisible();
-  await expect(page.locator(".provenance")).toContainText(
-    patched.evidence.source_hash,
+    page.getByRole("link", { name: "Download JSON" }),
+  ).toHaveAttribute("href", "/evidence/flask-sample-audit.json");
+
+  await page.goto("/");
+  const first = map.getByRole("radio", { name: "Original" });
+  await first.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(map.getByRole("radio", { name: "Retest" })).toBeChecked();
+  await expect(observation).toContainText("enables the Secure flag");
+  await expect(map).toContainText("0 findings · 2 skipped");
+  await expect(map).toContainText(retest.source.content_digest.slice(0, 8));
+  await expect(
+    map.getByRole("button", { name: "Session cookies, No finding" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await map.getByRole("link", { name: "Inspect report" }).click();
+  await expect(page.getByRole("tab", { name: /Evidence/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
-  await expect(page.locator(".observations")).toContainText("Not triggered");
-  await expect(page.locator(".source-code")).toContainText("shell=False");
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download the evidence" }).click();
-  expect((await download).suggestedFilename()).toBe("northstar-patched.json");
-  await page.getByRole("tab", { name: "Patched" }).focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("tab", { name: "Vulnerable" })).toBeFocused();
-  await expect(
-    page.getByRole("heading", { name: "Command injection verified" }),
-  ).toBeVisible();
+  await page.getByRole("link", { name: "Download JSON" }).click();
+  expect((await download).suggestedFilename()).toBe("flask-sample-retest.json");
+  const response = await page.request.get("/evidence/flask-sample-retest.json");
+  expect((await response.json()).source.content_digest).toBe(
+    retest.source.content_digest,
+  );
   expect(errors).toEqual([]);
 });
 
-test("page has no horizontal overflow or automated accessibility violations", async ({
+test("a skipped check retains its explanation across both snapshots", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.evaluate(() => document.fonts.ready);
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect(results.violations).toEqual([]);
-  await page.getByRole("tab", { name: "Patched" }).click();
-  const patchedResults = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect(patchedResults.violations).toEqual([]);
-});
-
-test("navigation and reduced-motion content remain usable", async ({
-  page,
-}, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  if (info.project.name === "mobile") {
-    await page.getByRole("button", { name: "Open navigation" }).click();
-    await expect(
-      page.getByRole("navigation", { name: "Mobile navigation" }),
-    ).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: "Open navigation" }),
-    ).toBeFocused();
-    await page.getByRole("button", { name: "Open navigation" }).click();
-    await page
-      .getByRole("navigation", { name: "Mobile navigation" })
-      .getByRole("link", { name: "How it works" })
-      .click();
-    await expect(
-      page.getByRole("navigation", { name: "Mobile navigation" }),
-    ).toBeHidden();
-  } else {
-    await page
-      .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "How it works" })
-      .click();
-  }
-  await expect(page).toHaveURL(/#how-it-works$/);
+  const skipped = page.getByRole("button", { name: "Dependencies, Skipped" });
+  await skipped.focus();
+  await page.keyboard.press("Enter");
+  await expect(skipped).toHaveAttribute("aria-pressed", "true");
+  const detail = page.locator("#check-observation");
+  await expect(detail).toContainText("no advisory lookup result");
+  await page.locator("label").filter({ hasText: "Retest" }).click();
+  await expect(skipped).toHaveAttribute("aria-pressed", "true");
+  await detail.getByRole("link").click();
+  await expect(page).toHaveURL(/northstar-config-retest\?tab=coverage$/);
   await expect(
-    page.getByRole("heading", { name: "Curiosity, with boundaries." }),
-  ).toBeVisible();
+    page.getByRole("tab", { name: /Coverage & gaps/ }),
+  ).toHaveAttribute("aria-selected", "true");
 });
 
-test("hero typography and artwork remain separate between breakpoints", async ({
+test("the two private workflows retain the destination through sign-in; examples are public", async ({
+  page,
+}) => {
+  for (const [action, path] of [
+    ["Audit code", "/operator/audits/new"],
+    ["Verify a finding", "/operator/investigations/new"],
+  ]) {
+    await page.goto("/");
+    await page.getByRole("link", { name: action, exact: true }).click();
+    await expect(page).toHaveURL(/\/operator\/sign-in\?/);
+    expect(new URL(page.url()).searchParams.get("returnTo")).toBe(path);
+  }
+  await page.goto("/");
+  await page.getByRole("link", { name: "Examples", exact: true }).click();
+  await expect(page).toHaveURL(/\/investigations$/);
+  for (const slug of [
+    "northstar-config-audit",
+    "northstar-config-retest",
+    "northstar-patched",
+    "northstar-vulnerable",
+  ]) {
+    await expect(
+      page.locator(`a[href="/investigations/${slug}"]`),
+    ).toBeVisible();
+  }
+});
+
+test("both snapshots pass automated accessibility checks", async ({ page }) => {
+  await page.goto("/");
+  for (const phase of ["Original", "Retest"]) {
+    await page.locator("label").filter({ hasText: phase }).click();
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+  }
+});
+
+test("heading, visualization and controls fit from narrow phones to large monitors", async ({
   page,
 }, info) => {
   test.skip(info.project.name !== "desktop");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const width of [320, 390, 600, 650, 768, 820, 1024, 1280, 1440, 1920]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.goto("/");
-    await page.evaluate(() => document.fonts.ready);
-    await expect(page.locator(".hero h1")).toBeVisible();
-    await expect
-      .poll(() =>
-        page
-          .locator(".hero h1")
-          .evaluate(
-            (n) =>
-              n.getBoundingClientRect().height /
-              parseFloat(getComputedStyle(n).lineHeight),
-          ),
-      )
-      .toBeCloseTo(2, 1);
-    const layout = await page.evaluate(() => {
-      const heading = document.querySelector(".hero h1")!;
-      const description = document
-        .querySelector(".hero-description")!
-        .getBoundingClientRect();
-      const art = document.querySelector(".hero-art")!.getBoundingClientRect();
-      const sculpture = document
-        .querySelector(".sculpture-wrap")!
-        .getBoundingClientRect();
-      const lineHeight = parseFloat(getComputedStyle(heading).lineHeight);
-      return {
-        width: innerWidth,
-        scroll: document.documentElement.scrollWidth,
-        lines: heading.getBoundingClientRect().height / lineHeight,
-        textRight: description.right,
-        artLeft: art.left,
-        artTop: art.top,
-        textBottom: description.bottom,
-        sculptureLeft: sculpture.left,
-      };
-    });
-    expect(layout.scroll, `overflow at ${width}`).toBeLessThanOrEqual(width);
+  await page.goto("/");
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [
+    320, 390, 600, 700, 701, 768, 820, 950, 1024, 1280, 1440, 1920,
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    );
+    expect(overflow, `horizontal overflow at ${width}`).toBeLessThanOrEqual(0);
+    const diagram = await page.getByRole("figure").boundingBox();
+    const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
     expect(
-      layout.lines,
-      `headline should occupy two lines at ${width}`,
-    ).toBeCloseTo(2, 1);
-    if (width > 600) {
+      heading!.x + heading!.width <= diagram!.x + 1 ||
+        heading!.y + heading!.height <= diagram!.y,
+    ).toBeTruthy();
+    for (const button of await page
+      .getByRole("group", { name: "Inspect a recorded check" })
+      .getByRole("button")
+      .all()) {
+      const box = await button.boundingBox();
       expect(
-        layout.textRight,
-        `text enters artwork at ${width}`,
-      ).toBeLessThanOrEqual(layout.artLeft);
-      expect(layout.sculptureLeft).toBeGreaterThanOrEqual(layout.artLeft);
-    } else expect(layout.textBottom).toBeLessThan(layout.artTop);
-    if (width <= 900) {
-      await page.getByRole("button", { name: "Open navigation" }).click();
-      await expect(
-        page
-          .getByRole("navigation", { name: "Mobile navigation" })
-          .getByRole("link", { name: "Open workspace" }),
-      ).toHaveAttribute("href", "/operator");
+        box!.x + box!.width,
+        `check label exceeds viewport at ${width}`,
+      ).toBeLessThanOrEqual(width);
     }
   }
 });
