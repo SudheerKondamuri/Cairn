@@ -23,9 +23,14 @@ test("capture the finished surfaces at desktop, tablet, and phone sizes", async 
       await page.goto(url);
       await page.evaluate(() => document.fonts.ready);
       if (name === "landing")
-        await page
-          .locator(".sculpture")
-          .evaluate((n) => (n as HTMLImageElement).decode());
+        await expect(
+          page
+            .getByRole("figure", {
+              name: "Celesto Firecracker runtime isolation boundary",
+            })
+            .locator("svg")
+            .first(),
+        ).toBeVisible();
       await page.screenshot({
         path: `../.impeccable/review/workspace/${name}-${width}.png`,
         fullPage: true,
@@ -37,7 +42,7 @@ test("capture the finished surfaces at desktop, tablet, and phone sizes", async 
         JSON.stringify(
           await page
             .locator(
-              ".workspace-body,.workspace-main,.workspace-footer,.table-scroll,.filter-bar,.lookup-panel",
+              ".workspace-header,.workspace-main,.workspace-footer,.table-scroll,.filter-bar,.lookup-panel",
             )
             .evaluateAll((nodes) =>
               nodes.map((n) => ({
@@ -57,12 +62,10 @@ test("capture the finished surfaces at desktop, tablet, and phone sizes", async 
     ]) {
       await page.goto(url);
       if (name === "operator")
-        await expect(page.getByRole("heading", {name:"Your investigations"})).toBeVisible();
+        await expect(
+          page.getByRole("heading", { level: 1, name: "Workspace" }),
+        ).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      if (name === "landing")
-        await page
-          .locator(".sculpture")
-          .evaluate((n) => (n as HTMLImageElement).decode());
       await page.screenshot({
         path: `../.impeccable/review/workspace/${name}-${width}.png`,
         fullPage: true,
@@ -74,7 +77,7 @@ test("capture the finished surfaces at desktop, tablet, and phone sizes", async 
         JSON.stringify(
           await page
             .locator(
-              ".workspace-body,.workspace-main,.workspace-footer,.table-scroll,.filter-bar,.lookup-panel",
+              ".workspace-header,.workspace-main,.workspace-footer,.table-scroll,.filter-bar,.lookup-panel",
             )
             .evaluateAll((nodes) =>
               nodes.map((n) => ({
