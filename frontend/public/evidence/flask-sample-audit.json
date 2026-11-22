@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "kind": "application_audit",
+  "analyzer": {
+    "build": "cairn-static/1.1.0",
+    "rule_profile_version": "1.0",
+    "enabled_rules": [
+      "CFG-ENV-FILE",
+      "SRC-FLASK-COOKIE",
+      "SRC-EXPRESS-COOKIE",
+      "CFG-TLS-VERIFY",
+      "CFG-KEY-MATERIAL",
+      "DEP-ADVISORY"
+    ],
+    "execution_backend": "local_scanner"
+  },
+  "source": {
+    "kind": "archive",
+    "project_key": "public:northstar-config-audit",
+    "display_name": "Northstar Diagnostics Config (1.4.2)",
+    "repository_id": null,
+    "repository": null,
+    "submitted_ref": null,
+    "resolved_sha": null,
+    "content_digest": "5fcb4b4b9afe2387b3664881238b4d9cb321987ac2d4c91551a716e7bc269dca",
+    "digest_version": "sha256-framed-v2",
+    "archive_sha256": null
+  },
+  "inventory": {
+    "included_file_count": 3,
+    "included_paths": [
+      ".env",
+      "requirements.txt",
+      "app/config.py"
+    ],
+    "excluded_count": 0,
+    "excluded_paths": [],
+    "oversized_skipped_files": [],
+    "languages": [
+      "Python"
+    ],
+    "manifests": [
+      "requirements.txt"
+    ],
+    "lockfiles": [],
+    "pinned_dependencies": [
+      {
+        "ecosystem": "PyPI",
+        "name": "flask",
+        "version": "3.0.0",
+        "manifest": "requirements.txt"
+      }
+    ],
+    "skipped_dependencies": []
+  },
+  "checks": [
+    {
+      "rule_id": "CFG-ENV-FILE",
+      "rule_version": "1.0",
+      "status": "assessed",
+      "reason": "Inspected 3 snapshot paths against documented env filename allowlist.",
+      "files_examined": 3,
+      "files_skipped": 0
+    },
+    {
+      "rule_id": "SRC-FLASK-COOKIE",
+      "rule_version": "1.0",
+      "status": "assessed",
+      "reason": "Parsed all 1 Python file(s) with AST.",
+      "files_examined": 1,
+      "files_skipped": 0
+    },
+    {
+      "rule_id": "CFG-TLS-VERIFY",
+      "rule_version": "1.0",
+      "status": "assessed",
+      "reason": "Parsed all 1 Python file(s) with AST.",
+      "files_examined": 1,
+      "files_skipped": 0
+    },
+    {
+      "rule_id": "SRC-EXPRESS-COOKIE",
+      "rule_version": "1.0",
+      "status": "skipped",
+      "reason": "No JavaScript or TypeScript source files in snapshot.",
+      "files_examined": 0,
+      "files_skipped": 0
+    },
+    {
+      "rule_id": "CFG-KEY-MATERIAL",
+      "rule_version": "1.0",
+      "status": "assessed",
+      "reason": "Scanned 3 bounded text file(s) locally with zero key body retention (0 binary/oversized skipped).",
+      "files_examined": 3,
+      "files_skipped": 0
+    },
+    {
+      "rule_id": "DEP-ADVISORY",
+      "rule_version": "1.0",
+      "status": "skipped",
+      "reason": "Extracted 1 exact pin(s); offline/OSV advisory lookup runs on coordinator.",
+      "files_examined": 1,
+      "files_skipped": 0
+    }
+  ],
+  "findings": [
+    {
+      "id": "f-02",
+      "fingerprint": "cc183621ffde64cd2a72f42f0c0ae5145f864af7336bb1833c78b8136c6d529b",
+      "fingerprint_version": 1,
+      "rule_id": "SRC-FLASK-COOKIE",
+      "rule_version": "1.0",
+      "title": "Session cookie Secure is explicitly disabled",
+      "severity": "medium",
+      "confidence": "high",
+      "path": "app/config.py",
+      "line_start": 4,
+      "line_end": 4,
+      "evidence_ids": [
+        "e-03"
+      ],
+      "observation": "The inspected configuration assigns False to SESSION_COOKIE_SECURE.",
+      "impact": "Session cookies without Secure can travel over unencrypted HTTP.",
+      "limitation": "The deployment may select or override a different configuration.",
+      "remediation": "Enable Secure (SESSION_COOKIE_SECURE=True) for the HTTPS production configuration and verify the deployed cookie settings."
+    },
+    {
+      "id": "f-01",
+      "fingerprint": "12bb3cd65a9d8d2384d4b2dec1e9bbb41ebaaba6b190bed6c5124d5211cc8216",
+      "fingerprint_version": 1,
+      "rule_id": "CFG-ENV-FILE",
+      "rule_version": "1.0",
+      "title": "Operational environment file included in source snapshot",
+      "severity": "informational",
+      "confidence": "high",
+      "path": ".env",
+      "line_start": null,
+      "line_end": null,
+      "evidence_ids": [
+        "e-01"
+      ],
+      "observation": "Included snapshot contains the non-template environment filename `.env`.",
+      "impact": "Operational .env files commonly hold deployment secrets or environment overrides when committed or packaged.",
+      "limitation": "A filename match alone does not prove secret material is present; file contents are intentionally not copied.",
+      "remediation": "Exclude operational .env files from shared source archives and keep template files (.env.example) strictly free of real secrets."
+    }
+  ],
+  "evidence_catalog": [
+    {
+      "id": "e-01",
+      "type": "filename_observation",
+      "rule_id": "CFG-ENV-FILE",
+      "observed_value": true,
+      "path": ".env",
+      "line_start": null,
+      "line_end": null,
+      "observation": "Operational environment filename '.env' is included in the snapshot.",
+      "excerpt": null,
+      "redacted": true,
+      "shareable": true
+    },
+    {
+      "id": "e-02",
+      "type": "source_config_safe_literal",
+      "rule_id": "SRC-FLASK-COOKIE",
+      "setting": "SESSION_COOKIE_HTTPONLY",
+      "observed_value": true,
+      "path": "app/config.py",
+      "line_start": 5,
+      "line_end": 5,
+      "symbol": "SESSION_COOKIE_HTTPONLY",
+      "observation": "The inspected configuration assigns True to SESSION_COOKIE_HTTPONLY.",
+      "excerpt": "5: SESSION_COOKIE_HTTPONLY = True",
+      "redacted": true,
+      "shareable": true
+    },
+    {
+      "id": "e-03",
+      "type": "source_config_literal",
+      "rule_id": "SRC-FLASK-COOKIE",
+      "setting": "SESSION_COOKIE_SECURE",
+      "observed_value": false,
+      "path": "app/config.py",
+      "line_start": 4,
+      "line_end": 4,
+      "symbol": "SESSION_COOKIE_SECURE",
+      "observation": "The inspected configuration assigns False to SESSION_COOKIE_SECURE.",
+      "excerpt": "4: SESSION_COOKIE_SECURE = False",
+      "redacted": true,
+      "shareable": true
+    }
+  ],
+  "coverage": {
+    "headline": "2 findings in 4 assessed checks",
+    "outcome": "findings_present",
+    "parser_failures": [],
+    "limits": {
+      "max_compressed_bytes": 10485760,
+      "max_expanded_bytes": 262144000,
+      "max_entries": 10000,
+      "max_file_parse_bytes": 1048576,
+      "max_persisted_findings": 500,
+      "total_findings_detected": 2,
+      "omitted_findings_count": 0,
+      "truncated": false
+    },
+    "advisory_freshness": {
+      "status": "unassessed",
+      "reason": "Dependency advisory enrichment has not run yet."
+    },
+    "unassessed_categories": [
+      "Runtime behavior and deployed web server settings",
+      "Authentication architecture and authorization boundaries",
+      "Business logic and full end-to-end exploitability"
+    ]
+  },
+  "timings": {
+    "wall_clock_s": 0.0
+  }
+}
