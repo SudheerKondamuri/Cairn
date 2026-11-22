@@ -9,9 +9,9 @@ for(let i=0;i<60;i++){
 await new Promise(r=>setTimeout(r,1500));
 const port=execFileSync("docker",["port",name,"5432"],{encoding:"utf8"}).trim().split(":").pop();
 const python=existsSync("../.venv/bin/python")?resolve("../.venv/bin/python"):"python3";
-const api=spawn(python,["tests/support/api_fixture.py"],{stdio:"inherit",env:{...process.env,DATABASE_URL:`postgresql://postgres@127.0.0.1:${port}/postgres`}});
-const web=spawn(process.execPath,[".next/standalone/server.js"],{stdio:"inherit",env:{...process.env,HOSTNAME:"127.0.0.1",PORT:"3100"}});
+const api=spawn(python,["tests/support/api_fixture.py"],{stdio:"inherit",env:{...process.env,DATABASE_URL:`postgresql://postgres@127.0.0.1:${port}/postgres`,CAIRN_FEATURE_APPLICATION_AUDIT:"true",CAIRN_FEATURE_CLAIM_REVIEW:"true",CAIRN_LOCAL_SCANNER_ENABLED:"true"}});
+const web=spawn(process.execPath,[".next/standalone/server.js"],{stdio:"inherit",env:{...process.env,HOSTNAME:"127.0.0.1",PORT:"3100",CAIRN_FEATURE_APPLICATION_AUDIT:"true",CAIRN_FEATURE_CLAIM_REVIEW:"true",CAIRN_LOCAL_SCANNER_ENABLED:"true"}});
 let stopped=false;
-function stop(){if(stopped)return;stopped=true;api.kill();web.kill();try{execFileSync("docker",["stop",name],{stdio:"pipe"});}catch{}}
+function stop(){if(stopped)return;stopped=true;api.kill();web.kill();try{execFileSync("docker",["stop","--time","1",name],{stdio:"pipe"});}catch{}}
 process.on("SIGTERM",stop);process.on("SIGINT",stop);process.on("exit",stop);
 for(const child of [api,web])child.on("exit",()=>{stop();process.exit();});
