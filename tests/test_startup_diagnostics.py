@@ -49,25 +49,19 @@ def test_auto_port_discovery_prefers_common_web_port():
  assert chosen == 8080
 
 
-def test_live_guest_start_retries_transient_503(monkeypatch):
- monkeypatch.setattr(runner.time, 'sleep', lambda _: None)
- attempts = []
+def test_live_guest_does_not_repeat_ambiguous_cloud_allocation():
+    attempts = []
 
- class MockComputer:
-  def start(self):
-   attempts.append(1)
-   if len(attempts) < 3:
-    raise RuntimeError("HTTP 503: Service Unavailable from Celesto API")
-   return None
+    class MockComputer:
+        def start(self):
+            attempts.append(1)
+            raise RuntimeError("HTTP 503: allocation outcome unknown")
 
- guest = runner.LiveGuest.__new__(runner.LiveGuest)
- guest.computer = MockComputer()
- guest._created = False
- guest.boot_to_ready_s = None
-
- guest.start()
- assert len(attempts) == 3
- assert guest._created is True
- assert guest.started is True
-
-
+    guest = runner.LiveGuest.__new__(runner.LiveGuest)
+    guest.computer = MockComputer()
+    guest._created = False
+    guest.started = False
+    with pytest.raises(RuntimeError, match="503"):
+        guest.start()
+    assert len(attempts) == 1
+    assert not guest._created and not guest.started
