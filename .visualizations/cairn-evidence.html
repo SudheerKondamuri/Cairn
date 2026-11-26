@@ -1,0 +1,52 @@
+<section id="cairn-evidence-example" aria-label="Cairn example">
+  <h2>“I could see another company’s invoice.”</h2>
+  <p class="text-small text-muted">Example report from a billing user</p>
+  <div class="viz-row" aria-label="Choose evidence">
+    <button type="button" class="btn" data-example="0" aria-pressed="true">Different-role test</button>
+    <button type="button" class="btn" data-example="1" aria-pressed="false">Matching-role test</button>
+  </div>
+  <div class="card" aria-live="polite" aria-atomic="true">
+    <table class="table table-sm">
+      <thead><tr><th>Original report</th><th>Engineering’s test on the fix</th></tr></thead>
+      <tbody><tr><td>Billing user</td><td data-tested>Admin user</td></tr></tbody>
+    </table>
+    <h3 data-decision>Keep the case open</h3>
+    <p data-explanation>The test passed for admins. We still need evidence for billing users.</p>
+  </div>
+</section>
+<style>
+  #cairn-evidence-example { display:grid; gap:var(--font-size-base); padding-top: 50px; }
+  #cairn-evidence-example > p { margin-top:calc(var(--font-size-base) * -.75); }
+  #cairn-evidence-example table { width:100%; margin-bottom:var(--font-size-base); }
+  #cairn-evidence-example h3 { margin-bottom:calc(var(--font-size-base) * .25); }
+</style>
+<script>
+  (() => {
+    const root = document.getElementById('cairn-evidence-example');
+    const buttons = [...root.querySelectorAll('[data-example]')];
+    const tested = root.querySelector('[data-tested]');
+    const decision = root.querySelector('[data-decision]');
+    const explanation = root.querySelector('[data-explanation]');
+    const examples = [
+      ['Admin user', 'Keep the case open', 'The test passed for admins. We still need evidence for billing users.'],
+      ['Billing user', 'Ready for review', 'The test passed for billing users on the fix. A reviewer can now decide whether to close the case.']
+    ];
+    function show(index) {
+      const [role, status, reason] = examples[index];
+      tested.textContent = role;
+      decision.textContent = status;
+      explanation.textContent = reason;
+      buttons.forEach((button, position) => button.setAttribute('aria-pressed', String(position === index)));
+    }
+    buttons.forEach((button, index) => button.addEventListener('click', () => {
+      show(index);
+      window.openai?.setWidgetState?.({modelContent:{example:index}})?.catch(() => {});
+    }));
+    function restore(state) {
+      const index = state?.modelContent?.example;
+      if (index === 0 || index === 1) show(index);
+    }
+    restore(window.openai?.widgetState);
+    window.addEventListener('openai:set_globals', event => restore(event.detail?.globals?.widgetState));
+  })();
+</script>
