@@ -1,14 +1,18 @@
 # Cairn
 
-Autonomous command-injection reproduction agent running inside Celesto
-microVMs. A cairn is a marker left behind as proof that a path was actually
-checked; Cairn applies that idea to AppSec triage.
+Evidence-first application security workspace combining deterministic static
+application audits, one-claim verification, and optional isolated Celesto CWE-78
+reproduction. A cairn is a marker left behind as proof that a path was actually
+checked; Cairn applies that discipline to AppSec triage.
 
 ---
 
 ## Unified Full-Stack Application
 
-Cairn runs as a single, cohesive full-stack product via Docker Compose. The Next.js web application, Flask control-plane API, PostgreSQL run ledger, and background Celesto worker operate as an integrated platform without fragmented manual setup.
+Cairn runs as an integrated full-stack product via Docker Compose (`cairn-web`,
+`cairn-api`, PostgreSQL 16 `cairn-ledger`, isolated non-root zero-egress
+`static-scanner`, `audit-worker`, retention `maintenance`, and optional `worker`
+for Celesto microVMs):
 
 ```text
                                   Browser / Operator
@@ -17,62 +21,42 @@ Cairn runs as a single, cohesive full-stack product via Docker Compose. The Next
                                           v
       +-----------------------------------------------------------------------+
       |  cairn-web (Next.js 16 / React 19)                                    |
-      |  * Public Evidence Room: Northstar Vulnerable vs Patched walkthrough  |
-      |  * Operator Workspace: Source upload, GitHub repo import, live traces |
-      |  * Authentication: Local zero-friction mode or Hosted OAuth           |
+      |  * Public Evidence Room: Northstar cases & sanitized static audit     |
+      |  * Workspace Tools: Verify a report & Audit an application            |
+      |  * Revision Desk: Finding triage, revision diff, scoped Q&A, exports  |
       +-----------------------------------+-----------------------------------+
                                           |
                                           | http://api:8080 (internal proxy)
                                           v
       +-----------------------------------------------------------------------+
       |  cairn-api (Flask / Gunicorn Control Plane)                           |
-      |  * Session validator, rate-limiting guard, and admission allowances   |
-      |  * Multipart upload handler & GitHub archive validator               |
-      |  * Investigation state machine & run queue                            |
+      |  * Owner-isolated sessions, revocations, exports & deletion receipts  |
+      |  * Bounded multipart/GitHub SHA snapshot ingestion & redaction        |
+      |  * Deterministic comparison, triage concurrency & OSV cache adapter   |
       +-----------------+-----------------------------------+-----------------+
                         |                                   |
                         v                                   v
       +-----------------------------------+   +-------------------------------+
-      |  cairn-ledger (PostgreSQL 16)     |   |  cairn-worker (Celesto SDK)   |
-      |  * ACID run history               |   |  * Pulls queued investigations|
-      |  * Multi-tenant accounts          |   |  * Boots isolated microVMs    |
-      |  * Seeded initial run records     |   |  * Runs tool loop & rechecks  |
-      +-----------------------------------+   +---------------+---------------+
-                                                              |
-                                                              | Celesto Cloud API
-                                                              v
-                                              +-------------------------------+
-                                              |  Celesto Firecracker MicroVM  |
-                                              |  * Outbound networking: OFF   |
-                                              |  * Bounded guest tools        |
-                                              |  * Independent marker oracle  |
-                                              +-------------------------------+
+      |  cairn-ledger (PostgreSQL 16)     |   |  audit-worker + static-scanner|
+      |  * ACID jobs, findings, triage    |   |  * UID 10001, cap_drop=ALL    |
+      |  * Immutable redacted shares      |   |  * network_mode=none, RO root |
+      |  * Dated OSV cache & comparisons  |   |  * Parses source purely as data|
+      +-----------------------------------+   +-------------------------------+
 ```
 
 ---
 
-## Quickstart: Run Everything in One Command
+## Local workspace
 
-Run the entire stack (Postgres Ledger, Flask API, and Next.js Web UI) with Docker Compose:
+Configure a private environment file using [.env.example](.env.example). Set a random service key, a database password and its matching connection URL. For a single-owner local showcase set `CAIRN_ACCESS_MODE=local`. Hosted mode requires GitHub or Google OAuth. Both web and API ports bind to loopback.
 
-```bash
+```sh
 docker compose up --build -d
 ```
 
-Once started, verify the services and open the application:
+Open [the workspace](http://localhost:3000/operator), [the recorded examples](http://localhost:3000/investigations), [the usage guide](http://localhost:3000/guide), or [API readiness](http://localhost:8080/ready). Both primary workspace workflows (**Audit an application** across 6 deterministic rules and **Verify a report** with `Supported` / `Contradicted` / `Insufficient evidence` verdicts) run completely offline inside the non-root `static-scanner` service without external model or cloud keys. Reports support finding triage with optimistic concurrency, same-project revision comparison, JSON/Markdown/PDF exports, immutable redacted sharing links, private Q&A, and workspace data export/deletion.
 
-| Component | URL / Endpoint | Purpose |
-| --- | --- | --- |
-| **Web Application** | `http://localhost:3000` | Full UI: Landing page, public evidence room, and `/operator` workspace |
-| **API Health** | `http://localhost:8080/health` | Process liveness check (`{"status":"ok"}`) |
-| **API Ready** | `http://localhost:8080/ready` | Database readiness check (`{"status":"ready"}`) |
-| **Ledger Runs** | `http://localhost:8080/api/runs` | Seeded and executed run history |
-
-### Local Mode (Default)
-Out of the box, `CAIRN_ACCESS_MODE` defaults to `local`. Visiting `http://localhost:3000` gives you instant access to the **Open workspace** desk as `acct-local` with zero configuration—no OAuth credentials or API keys needed for evaluation.
-
-### Hosted Multi-Tenant Mode
-For public deployments, set `CAIRN_ACCESS_MODE=hosted` in your environment and provide OAuth credentials (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`). In hosted mode, users sign in with their identity provider, receive trial allowances (3 lifetime runs per user), and administrators can be designated via `CAIRN_ADMIN_IDENTITIES`.
+The [workspace release guide](docs/WORKSPACE_RELEASE.md) covers provider registration, supported rules, model privacy, retention, backups and rollback.
 
 ### Running the Live Celesto Worker
 To process queued investigations on real Celesto Cloud microVMs:
@@ -152,7 +136,7 @@ GET  /ready
   -> 200 {"status":"ready"} when PostgreSQL is reachable;
      503 {"status":"not_ready", ...} otherwise
 
-GET  /api/runs
+GET  /api/runs (service key required for all /api routes on the Flask service)
   -> 200 JSON array of seeded and executed runs
 
 POST /api/runs
@@ -185,20 +169,23 @@ The benchmark matrix (`cases/evaluation_matrix.json`) tests two patterns across 
 - **Wall-clock Duration**: Median 68.6s, p90 82.2s
 - **Boot-to-Ready Time**: Median 9.1s
 - **Runtime Cost**: Total $0.005299 ($0.015/hr Celesto rate)
-- **Confusion Matrix**: TP=9, FP=0, FN=1, TN=10 (The single false negative was caused by a transient Celesto Cloud HTTP 503 during guest creation, not an incorrect verdict).
+- **Verdict quality**: TP=8, FP=0, FN=1, TN=9. Runs without a scored verdict: 2. Completed controller fallback runs: 18.
 
 ---
 
 ## Verification & Testing
 
-Verify that all local tests and live evaluation contracts pass:
+Verify that all local tests, frontend checks, and evidence contracts pass:
 
 ```bash
-# 1. Run unit and integration tests (62 passed, 5 skipped)
-PYTHONPATH=. .venv/bin/pytest tests/
+# 1. Run backend test suites against disposable PostgreSQL (phases 0-6)
+CAIRN_TEST_DATABASE_URL="postgresql://postgres@127.0.0.1:5432/postgres" PYTHONPATH=. .venv/bin/python -m pytest -q tests/
 
-# 2. Validate retained audit reports and evidence
+# 2. Validate retained evidence files
 python scripts/validate_reports.py --live
+
+# 3. Verify frontend lint, types, standalone build, and Playwright E2E suite
+cd frontend && npm run lint && npx tsc --noEmit && npm run build -- --webpack && PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/google/chrome/chrome npm run test:e2e
 ```
 
 ---
