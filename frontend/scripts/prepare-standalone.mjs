@@ -1,9 +1,18 @@
-import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+
+const standaloneRoot = existsSync(".next/standalone/frontend")
+  ? ".next/standalone/frontend"
+  : ".next/standalone";
+
 // Remove only generated env copies: runtime secrets must not ship in images.
-for (const name of readdirSync(".next/standalone")) {
-  if (name === ".env" || name.startsWith(".env.")) rmSync(`.next/standalone/${name}`);
+if (existsSync(standaloneRoot)) {
+  for (const name of readdirSync(standaloneRoot)) {
+    if (name === ".env" || name.startsWith(".env.")) {
+      rmSync(`${standaloneRoot}/${name}`);
+    }
+  }
+  mkdirSync(`${standaloneRoot}/.next`, { recursive: true });
+  cpSync(".next/static", `${standaloneRoot}/.next/static`, { recursive: true });
+  rmSync(`${standaloneRoot}/public`, { recursive: true, force: true });
+  cpSync("public", `${standaloneRoot}/public`, { recursive: true });
 }
-mkdirSync(".next/standalone/.next", { recursive: true });
-cpSync(".next/static", ".next/standalone/.next/static", { recursive: true });
-rmSync(".next/standalone/public", { recursive: true, force: true });
-cpSync("public", ".next/standalone/public", { recursive: true });

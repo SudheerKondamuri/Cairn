@@ -1,0 +1,4 @@
+{
+  "name": "Cairn",
+  "description": "Application security verification platform that reproduces reported findings and audits repositories inside isolated Firecracker microVMs with independent evidence."
+}
