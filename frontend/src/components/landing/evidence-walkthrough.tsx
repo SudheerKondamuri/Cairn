@@ -56,6 +56,14 @@ export function EvidenceWalkthrough({
               }}
               className={s.caseBtn}
             >
+              {isSelected && (
+                <>
+                  <span className={s.cadTL} aria-hidden="true" />
+                  <span className={s.cadTR} aria-hidden="true" />
+                  <span className={s.cadBL} aria-hidden="true" />
+                  <span className={s.cadBR} aria-hidden="true" />
+                </>
+              )}
               <div className={s.caseBtnMeta}>
                 <span>{item.kind === "verification" ? "Verify" : "Audit"}</span>
                 <span className={verdictToneClass(item.verdictTone)}>
@@ -64,19 +72,27 @@ export function EvidenceWalkthrough({
               </div>
               <span className={s.caseBtnTitle}>{item.title}</span>
               <span className={s.caseBtnDigest}>
-                {item.cweOrRule} · {item.digest.slice(0, 8)}
+                <span>{item.cweOrRule}</span>
+                <span aria-hidden="true">·</span>
+                <span className={s.monoRuntime}>{item.digest.slice(0, 8)}</span>
               </span>
             </button>
           );
         })}
       </div>
 
-      <div className={s.workbench}>
+      <div className={`${s.workbench} ${s.cadFrame}`}>
+        <span className={s.cadTL} aria-hidden="true" />
+        <span className={s.cadTR} aria-hidden="true" />
+        <span className={s.cadBL} aria-hidden="true" />
+        <span className={s.cadBR} aria-hidden="true" />
+
         <div className={s.workbenchTrace}>
           <div className={s.workbenchHeader}>
             <div>
               <div className={s.workbenchKicker}>
-                {activeCase.subtitle} · {activeCase.recordedAt}
+                {activeCase.subtitle} ·{" "}
+                <span className={s.monoRuntime}>{activeCase.recordedAt}</span>
               </div>
               <h3 className={s.workbenchCaseTitle}>{activeCase.title}</h3>
             </div>
@@ -185,7 +201,7 @@ export function EvidenceWalkthrough({
             </dl>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div className={s.dossierFooter}>
             <p className={s.dossierNext}>
               <strong>Next step:</strong> {activeCase.nextAction}
             </p>
