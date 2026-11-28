@@ -16,7 +16,8 @@ const WORKFLOW_BLOCKS: WorkflowBlock[] = [
   {
     id: "verify",
     title: "Verify a reported finding",
-    phrase: "Execute the claimed exploit inside a sealed microVM.",
+    phrase:
+      "Boot the target inside an air-gapped microVM, replay the claimed exploit over loopback, and confirm the marker independently.",
     cta: "Verify a finding",
     href: "/operator/investigations/new",
     imageSrc: "/art/workflow-verify.png",
@@ -26,7 +27,8 @@ const WORKFLOW_BLOCKS: WorkflowBlock[] = [
   {
     id: "audit",
     title: "Audit a repository",
-    phrase: "Sweep a pinned source snapshot read-only across deterministic rules.",
+    phrase:
+      "Mount an archive or pinned commit read-only to check cookies, TLS, secrets, and dependencies—with explicit coverage gaps.",
     cta: "Audit a repository",
     href: "/operator/audits/new",
     imageSrc: "/art/workflow-audit.png",
@@ -47,9 +49,15 @@ export function WorkflowsBand() {
         <span className={s.pinRightDark} aria-hidden="true" />
 
         <div className={s.workflowsInner}>
-          <h2 id="workflows-heading" className={s.workflowsHeadline}>
-            Two ways into containment.
-          </h2>
+          <div className={s.workflowsHeader}>
+            <h2 id="workflows-heading" className={s.workflowsHeadline}>
+              Two ways into containment.
+            </h2>
+            <p className={s.workflowsSub}>
+              Submit a disputed security report for live reproduction, or sweep
+              a pinned source revision read-only.
+            </p>
+          </div>
 
           <div className={s.workflowsSplit}>
             <span className={s.splitPinTL} aria-hidden="true" />

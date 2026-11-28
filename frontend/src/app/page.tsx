@@ -153,8 +153,10 @@ export default function Home() {
                 <h1 className={s.heroTitle}>Verify Security Claims</h1>
 
                 <p className={s.heroLead}>
-                  Isolated exploit verification and repository audits inside
-                  Firecracker microVMs.
+                  Test reported vulnerabilities and audit source snapshots
+                  inside air-gapped Firecracker microVMs. Cairn confirms
+                  exploitability from outside the sandbox and delivers a
+                  reproducible proof bundle.
                 </p>
 
                 <div className={s.heroActions}>

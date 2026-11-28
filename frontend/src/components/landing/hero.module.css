@@ -157,9 +157,8 @@
 }
 
 .headerInner {
-  max-width: 1380px;
-  margin: 0 auto;
-  padding: 24px clamp(24px, 3.6vw, 52px);
+  width: 100%;
+  padding: 22px clamp(28px, 3.8vw, 60px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -336,12 +335,12 @@
   transform: translateX(2px);
 }
 
-/* Main hero stage — open, calm, architectural */
+/* Main hero stage — full-viewport architectural balance, uncropped artwork */
 .heroStage {
   position: relative;
   z-index: 2;
   flex: 1;
-  min-height: clamp(540px, 68vh, 668px);
+  min-height: clamp(540px, 68vh, 720px);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -356,16 +355,14 @@
 .heroInner {
   position: relative;
   width: 100%;
-  max-width: 1380px;
-  margin: 0 auto;
   flex: 1;
   display: flex;
   align-items: flex-end;
-  padding: clamp(32px, 5vh, 56px) clamp(24px, 3.6vw, 52px)
-    clamp(48px, 7vh, 76px);
+  padding: clamp(32px, 4.5vh, 52px) clamp(28px, 3.8vw, 60px)
+    clamp(48px, 6.8vh, 76px);
 }
 
-/* Lower-left editorial copy block */
+/* Lower-left editorial copy block matching reference proportion */
 .heroCopy {
   position: relative;
   z-index: 2;
@@ -392,9 +389,9 @@
   margin: 18px 0 0;
   font-size: 16px;
   font-weight: 400;
-  line-height: 1.48;
+  line-height: 1.54;
   color: var(--muted);
-  max-width: 620px;
+  max-width: 550px;
 }
 
 .heroActions {
@@ -405,21 +402,28 @@
   gap: 14px;
 }
 
-/* Custom isometric Firecracker microVM containment stack illustration */
+/* Complete, uncropped isometric containment stack fitted generously within hero stage height */
 .heroArtwork {
   position: absolute;
-  right: clamp(44px, 7.5vw, 128px);
+  right: clamp(36px, 6vw, 108px);
   top: 50%;
   transform: translateY(-50%);
-  width: clamp(320px, 29.5vw, 412px);
+  height: clamp(440px, 86%, 640px);
+  width: auto;
+  max-width: 44vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: none;
   z-index: 1;
 }
 
 .heroArtworkImg {
   display: block;
-  width: 100%;
-  height: auto;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
   user-select: none;
 }
 
@@ -431,21 +435,20 @@
 }
 
 .trustInner {
-  max-width: 1380px;
-  margin: 0 auto;
-  padding: 28px clamp(24px, 3.6vw, 52px);
+  width: 100%;
+  padding: 26px clamp(28px, 3.8vw, 60px);
   mask-image: linear-gradient(
     90deg,
     transparent 0%,
-    #000 5%,
-    #000 95%,
+    #000 4%,
+    #000 96%,
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent 0%,
-    #000 5%,
-    #000 95%,
+    #000 4%,
+    #000 96%,
     transparent 100%
   );
 }
@@ -490,14 +493,19 @@
 }
 
 /* Responsive layout */
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .heroArtwork {
-    right: clamp(24px, 4vw, 60px);
-    width: clamp(280px, 30vw, 360px);
+    right: clamp(24px, 4vw, 56px);
+    height: clamp(360px, 78%, 520px);
+    max-width: 40vw;
   }
 }
 
 @media (max-width: 920px) {
+  .viewport {
+    min-height: auto;
+  }
+
   .navLinks,
   .navDivider {
     display: none;
@@ -524,10 +532,16 @@
     right: auto;
     top: auto;
     transform: none;
+    height: auto;
     width: 100%;
     max-width: 310px;
     margin: 0 auto;
     order: 2;
+  }
+
+  .heroArtworkImg {
+    height: auto;
+    width: 100%;
   }
 
   .heroCopy {

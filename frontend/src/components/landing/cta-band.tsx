@@ -20,6 +20,11 @@ export function CtaBand() {
             Verify the claim before you trust it.
           </h2>
 
+          <p className={s.ctaLead}>
+            Reproduce reported vulnerabilities inside air-gapped Firecracker
+            microVMs or audit a repository read-only.
+          </p>
+
           <div className={s.ctaActions}>
             <Link
               href="/operator/investigations/new"

@@ -32,8 +32,9 @@ export function ProofBand() {
               </h2>
 
               <p className={s.proofLead}>
-                Every run closes with a reproducible verdict bound to the exact
-                source digest.
+                Every run closes with a clear verdict—Verified, Not reproduced,
+                or Inconclusive—bound to the exact source SHA-256 digest, HTTP
+                trace, and independent marker check.
               </p>
 
               <div className={s.proofCaption} aria-label="Verified artifact sample">

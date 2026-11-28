@@ -67,8 +67,8 @@ export function WorkspaceBand() {
               Inside the workspace.
             </h2>
             <p className={s.workspaceLead}>
-              Submit a claim, track isolation state, and export the evidence
-              bundle.
+              Submit archives or pinned commits, follow live microVM teardown,
+              compare revisions, and export redacted evidence bundles.
             </p>
           </div>
 

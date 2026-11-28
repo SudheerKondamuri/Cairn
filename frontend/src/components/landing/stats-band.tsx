@@ -8,15 +8,15 @@ type StatItem = {
 const EVALUATION_STATS: StatItem[] = [
   {
     value: "0",
-    label: "false positives across evaluation",
+    label: "false positives across our 20-run evaluation matrix",
   },
   {
     value: "9.1s",
-    label: "median microVM boot-to-ready",
+    label: "median Firecracker microVM boot-to-ready, egress off",
   },
   {
     value: "68.6s",
-    label: "median submission-to-proof",
+    label: "median wall-clock from submission to verified proof",
   },
 ];
 

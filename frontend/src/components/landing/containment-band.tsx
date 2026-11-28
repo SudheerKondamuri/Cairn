@@ -3,14 +3,36 @@ import s from "./sections.module.css";
 type ContainmentStage = {
   id: string;
   label: string;
+  caption: string;
   highlight?: boolean;
 };
 
 const CONTAINMENT_STAGES: ContainmentStage[] = [
-  { id: "intake", label: "Intake" },
-  { id: "chamber", label: "Sealed chamber" },
-  { id: "external-check", label: "External check", highlight: true },
-  { id: "output", label: "Sealed output" },
+  {
+    id: "intake",
+    label: "Intake",
+    caption:
+      "Stage the source archive or pinned commit and compute its SHA-256 digest.",
+  },
+  {
+    id: "chamber",
+    label: "Sealed chamber",
+    caption:
+      "Run the target inside an air-gapped Firecracker microVM with egress off.",
+  },
+  {
+    id: "external-check",
+    label: "External check",
+    caption:
+      "Send a fresh control-plane token from outside the loop to confirm the marker.",
+    highlight: true,
+  },
+  {
+    id: "output",
+    label: "Sealed output",
+    caption:
+      "Record the verdict with the source digest and delete the ephemeral guest.",
+  },
 ];
 
 export function ContainmentBand() {
@@ -29,6 +51,10 @@ export function ContainmentBand() {
             <h2 id="containment-heading" className={s.containmentHeadline}>
               Verified from outside the chamber.
             </h2>
+            <p className={s.containmentSub}>
+              Untrusted code never writes its own verdict—confirmation happens
+              strictly across the isolation boundary.
+            </p>
           </header>
 
           <figure className={s.containmentStage}>
@@ -50,15 +76,18 @@ export function ContainmentBand() {
                       stage.highlight ? s.containmentStageHighlight : ""
                     }`}
                   >
-                    <span
-                      className={
-                        stage.highlight
-                          ? s.stageMarkEmerald
-                          : s.stageMarkNeutral
-                      }
-                      aria-hidden="true"
-                    />
-                    <span className={s.stageLabelText}>{stage.label}</span>
+                    <div className={s.stageTitleRow}>
+                      <span
+                        className={
+                          stage.highlight
+                            ? s.stageMarkEmerald
+                            : s.stageMarkNeutral
+                        }
+                        aria-hidden="true"
+                      />
+                      <span className={s.stageLabelText}>{stage.label}</span>
+                    </div>
+                    <p className={s.stageCaptionText}>{stage.caption}</p>
                   </li>
                 ))}
               </ol>
