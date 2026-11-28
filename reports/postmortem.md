@@ -2,7 +2,7 @@
 
 ## Measured result
 
-The required matrix ran on 20 fresh, uniquely named Celesto Cloud guests.
+The matrix recorded 20 uniquely named Celesto Cloud allocation attempts.
 Infrastructure success was 18/20, or **0.900**. The median wall-clock time was
 68.634 seconds, p90 was 82.226 seconds, median boot-to-ready time was 9.131
 seconds, and the recorded runtime total was $0.005299. These numbers are
@@ -10,17 +10,16 @@ recomputed from `reports/reliability.json`; failed rows were not removed.
 
 ## Verdict quality
 
-The confusion matrix was **TP=9, FP=0, FN=1, TN=10**. The zero false-positive
-result on patched fixtures is the most important safety outcome. The one false
-negative was a vulnerable case whose Cloud guest creation returned HTTP 503
-before the investigation could start; it is therefore an infrastructure
-failure and not evidence that the fixture was patched.
+TP=8, FP=0, FN=1, TN=9. Runs without a scored verdict: 2. Completed controller fallback runs: 18.
+
+The completed miss was `a-v-stale`. The two infrastructure failures returned
+no verdict. The fixture matrix provides no completed model-only baseline.
 
 ## Failure analysis
 
 The two unsuccessful infrastructure rows were `a-p-accurate` and
 `b-v-stale`. Both failed during Celesto Cloud computer creation with HTTP 503
-and both were cleaned up. The remaining 18 rows completed through the bounded
+and record cleanup as complete in the harness. The HTTP 503 responses left the provider-side allocation outcome uncertain. The remaining 18 rows completed through the bounded
 agent flow and final cleanup. The free NVIDIA NIM endpoint was sometimes slow
 or returned no actionable tool call; Cairn therefore used the explicitly
 recorded controller fallback after the controller had already inspected the
