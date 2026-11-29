@@ -3,7 +3,7 @@ import { ClaimReviewIntake } from "@/components/claim-review-intake";
 import { NewInvestigation } from "@/components/new-investigation";
 import { RevisionIntake } from "@/components/revision-intake";
 import { configuredProviders, localAccessEnabled } from "@/lib/auth";
-export const metadata = { title: "Verify a report · Cairn" };
+export const metadata = { title: "Verify a finding · Cairn" };
 export default async function Page() {
   const local = await localAccessEnabled();
   const githubAvailable = configuredProviders().github;
@@ -11,7 +11,7 @@ export default async function Page() {
     <>
       <div className="page-heading">
         <div>
-          <h1>Verify a report</h1>
+          <h1>Verify a finding</h1>
           <p>
             Evaluate one specific security claim against deterministic static
             predicates, saved audit findings, or recorded CI checks.

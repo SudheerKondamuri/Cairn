@@ -36,16 +36,19 @@ export function ReportView({
   return (
     <>
       <Link className="back-link" href={back}>
-        <ArrowLeft size={15} />
-        Investigations
+        <ArrowLeft size={15} aria-hidden="true" />
+        {recorded ? "Back to examples" : "Back to workspace"}
       </Link>
       <div className="report-hero">
         <div className="report-hero-meta">
           <span className={`status-badge ${report.verdict}`}>
-            <Fingerprint size={14} /> Recorded finding
+            <Fingerprint size={14} aria-hidden="true" /> {verdictLabel(report.verdict)}
           </span>
-          <span className="hero-meta-dot">·</span>
-          <span>{recorded ? "Recorded case" : "Saved investigation"}</span>
+          <span className="provenance-chip">
+            {recorded
+              ? "Historical recorded evidence"
+              : "Dynamic sandbox observation"}
+          </span>
           <span className="hero-meta-dot">·</span>
           <span>{formatDate(report.generated_at)}</span>
           {title && title !== "Investigation result" && (

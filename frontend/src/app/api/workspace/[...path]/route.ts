@@ -6,6 +6,7 @@ import { reportMarkdown, reportPdf } from "@/lib/export-report";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const id = /^inv-[a-zA-Z0-9-]{1,100}$/;
+const projectId = /^prj-[a-zA-Z0-9-]{4,64}$/;
 function failure(error: unknown) {
   return NextResponse.json(
     {
@@ -36,7 +37,13 @@ export async function GET(
   else if (path.length === 1 && ["admin", "capabilities", "sessions"].includes(path[0]))
     target = `/api/web/${path[0]}`;
   else if (path.length === 1 && path[0] === "ready") target = "/ready";
-  else if (path.length === 1 && ["activity", "investigations"].includes(path[0])) {
+  else if (path.length === 1 && path[0] === "projects") {
+    const incoming = new URL(request.url).searchParams;
+    const includeArchived = incoming.get("include_archived") === "1" ? "?include_archived=1" : "";
+    target = `/api/web/projects${includeArchived}`;
+  } else if (path.length === 2 && path[0] === "projects" && projectId.test(path[1])) {
+    target = `/api/web/projects/${encodeURIComponent(path[1])}`;
+  } else if (path.length === 1 && ["activity", "investigations"].includes(path[0])) {
     const incoming = new URL(request.url).searchParams,
       query = new URLSearchParams();
     for (const key of ["q", "status", "cursor", "workflow"])
@@ -114,9 +121,11 @@ export async function POST(
     );
   const { path } = await params;
   const submission = path.length === 1 && path[0] === "investigations";
+  const projectCreate = path.length === 1 && path[0] === "projects";
   const allowanceRequest = path.length === 1 && path[0] === "allowance-request";
   const accountAction =
     allowanceRequest ||
+    projectCreate ||
     (path.length === 1 && path[0] === "admin") ||
     (path.length === 2 && path[0] === "account" && path[1] === "allowance-requests") ||
     (path.length === 2 && path[0] === "chat" && path[1] === "test-endpoint") ||
@@ -145,6 +154,47 @@ export async function POST(
       headers: {
         "Content-Type": type,
         "Idempotency-Key": request.headers.get("Idempotency-Key") || "",
+      },
+      body: bytes,
+    });
+    return NextResponse.json(await response.json(), {
+      status: response.status,
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "BODY_LIMIT")
+      return NextResponse.json(
+        { error: "The submitted data exceeds the size limit." },
+        { status: 413 },
+      );
+    return failure(error);
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  if (!(await signedIn()))
+    return NextResponse.json(
+      { error: "Sign in to continue." },
+      { status: 401 },
+    );
+  if (!sameOrigin(request))
+    return NextResponse.json(
+      { error: "Request origin is not allowed." },
+      { status: 403 },
+    );
+  const { path } = await params;
+  if (path.length !== 2 || path[0] !== "projects" || !projectId.test(path[1])) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+  try {
+    const bytes = await boundedBody(request, 16384);
+    const response = await upstream(`/api/web/projects/${encodeURIComponent(path[1])}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
       },
       body: bytes,
     });

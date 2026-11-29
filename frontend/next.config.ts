@@ -1,10 +1,20 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { NextConfig } from "next";
+
+const cwd = process.cwd();
+const parentDir = path.resolve(cwd, "..");
+const workspaceRoot =
+  !existsSync(path.join(cwd, "node_modules", "next")) &&
+  existsSync(path.join(parentDir, "node_modules", "next"))
+    ? parentDir
+    : cwd;
 
 const config: NextConfig = {
   poweredByHeader: false,
   output: "standalone",
-  turbopack: { root: process.cwd() },
-  outputFileTracingRoot: process.cwd(),
+  turbopack: { root: workspaceRoot },
+  outputFileTracingRoot: workspaceRoot,
   async redirects() {
     return [
       { source: "/operator/sign-in", destination: "/sign-in", permanent: true },
@@ -31,7 +41,7 @@ const config: NextConfig = {
           },
           {
             key: "Content-Security-Policy",
-            value: `default-src 'self'; script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`,
+            value: `default-src 'self'; script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'`,
           },
         ],
       },

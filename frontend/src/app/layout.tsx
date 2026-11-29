@@ -5,13 +5,13 @@ import "./globals.css";
 import "./workspace.css";
 
 export const metadata: Metadata = {
-  title: "Cairn — Security Claim Verification",
+  title: "Cairn — Security Claim Verification & Source Audits",
   description:
-    "Automated command-injection reproduction engine executing inside isolated Celesto sandboxes with independent proof-marker verification.",
+    "Audit source snapshots in isolated offline scanners and verify reported security claims inside air-gapped Firecracker microVMs with reproducible proof bundles.",
   openGraph: {
-    title: "Cairn — Security Claim Verification",
+    title: "Cairn — Security Claim Verification & Source Audits",
     description:
-      "Automated command-injection reproduction engine executing inside isolated Celesto sandboxes with independent proof-marker verification.",
+      "Audit source snapshots in isolated offline scanners and verify reported security claims inside air-gapped Firecracker microVMs with reproducible proof bundles.",
     type: "website",
   },
   robots: { index: true, follow: true },

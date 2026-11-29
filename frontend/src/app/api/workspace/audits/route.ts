@@ -57,6 +57,17 @@ export async function POST(request: Request) {
         forward.set(field, value.trim());
       }
     }
+    const rawProjectId = incoming.get("project_id");
+    if (typeof rawProjectId === "string" && rawProjectId.trim()) {
+      const pid = rawProjectId.trim();
+      if (!/^prj-[a-zA-Z0-9-]{4,64}$/.test(pid)) {
+        return NextResponse.json(
+          { error: "Invalid project identifier." },
+          { status: 400 },
+        );
+      }
+      forward.set("project_id", pid);
+    }
 
     const response = await upstream("/api/web/audits", {
       method: "POST",

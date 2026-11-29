@@ -82,6 +82,7 @@ def run_container_scanner(
             "source_meta": {
                 "kind": manifest.get("source_kind", "archive"),
                 "project_key": manifest.get("project_key"),
+                "project_id": manifest.get("project_id"),
                 "display_name": manifest.get("display_name") or manifest.get("repository") or "Uploaded archive",
                 "repository_id": manifest.get("repository_id"),
                 "repository": manifest.get("repository"),
@@ -195,6 +196,7 @@ def process_audit_once(
                     source_meta={
                         "kind": manifest.get("source_kind", "archive"),
                         "project_key": manifest.get("project_key"),
+                        "project_id": manifest.get("project_id"),
                         "display_name": manifest.get("display_name") or manifest.get("repository") or "Uploaded archive",
                         "repository_id": manifest.get("repository_id"),
                         "repository": manifest.get("repository"),

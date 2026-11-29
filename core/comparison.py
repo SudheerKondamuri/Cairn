@@ -12,17 +12,29 @@ from typing import Any
 COMPARISON_ALGORITHM_VERSION = "compare-v1"
 
 
+_ARTIFACT_REMOVAL_RULES = frozenset({"CFG-ENV-FILE", "CFG-KEY-MATERIAL"})
+_UNSCOPED_PROJECT_PREFIXES = ("arc_unscoped:",)
+_UNSCOPED_PROJECT_KEYS = frozenset({"", "arc:default"})
+
+
+def _is_unscoped_project_key(key: str) -> bool:
+    return key in _UNSCOPED_PROJECT_KEYS or any(key.startswith(p) for p in _UNSCOPED_PROJECT_PREFIXES)
+
+
 def _project_identity(audit: dict[str, Any]) -> tuple[str, str]:
     src = audit.get("source") or {}
+    if src.get("project_id"):
+        pid = str(src["project_id"]).strip()
+        return f"prj:{pid}", str(src.get("display_name") or src.get("repository") or pid)
     if src.get("repository_id"):
         return f"gh_id:{src['repository_id']}", src.get("repository") or src.get("display_name") or "GitHub repository"
     if src.get("project_key"):
-        pk = str(src["project_key"])
+        pk = str(src["project_key"]).strip()
         return pk, str(src.get("display_name") or src.get("repository") or pk)
     repo = src.get("repository")
     if repo:
         return f"gh_name:{repo}", str(repo)
-    return str(src.get("display_name") or ""), str(src.get("display_name") or "Archive")
+    return str(src.get("display_name") or "").strip(), str(src.get("display_name") or "Archive")
 
 
 def compare_audits(
@@ -47,7 +59,18 @@ def compare_audits(
 
     b_key, b_label = _project_identity(baseline)
     c_key, c_label = _project_identity(candidate)
-    if not b_key or not c_key or b_key != c_key:
+    if _is_unscoped_project_key(b_key) or _is_unscoped_project_key(c_key):
+        return _incompatible_result(
+            baseline_id=baseline_id,
+            candidate_id=candidate_id,
+            baseline=baseline,
+            candidate=candidate,
+            reason=(
+                "Cannot compare unnamed archive uploads without a shared project identity. "
+                "Assign both snapshots to the same Cairn project or repository to enable revision comparison."
+            ),
+        )
+    if b_key != c_key:
         return _incompatible_result(
             baseline_id=baseline_id,
             candidate_id=candidate_id,
@@ -55,7 +78,7 @@ def compare_audits(
             candidate=candidate,
             reason=(
                 f"Cannot compare audits from different projects (`{b_label}` vs `{c_label}`). "
-                "Supply a matching repository or named archive project."
+                "Supply a matching repository or named Cairn project."
             ),
         )
 
@@ -90,16 +113,23 @@ def compare_audits(
     coverage_changes: list[dict[str, Any]] = []
     has_regression = False
     for rid in all_rules:
-        bs = (b_checks.get(rid) or {}).get("status", "missing")
-        cs = (c_checks.get(rid) or {}).get("status", "missing")
-        bf = (b_checks.get(rid) or {}).get("files_examined", 0)
-        cf = (c_checks.get(rid) or {}).get("files_examined", 0)
-        regression = (bs in ("assessed", "partial") and cs in ("failed", "skipped", "missing")) or (
-            bs == "assessed" and cs == "partial"
+        b_chk = b_checks.get(rid) or {}
+        c_chk = c_checks.get(rid) or {}
+        bs = b_chk.get("status", "missing")
+        cs = c_chk.get("status", "missing")
+        bf = b_chk.get("files_examined", 0)
+        cf = c_chk.get("files_examined", 0)
+        bv = b_chk.get("rule_version")
+        cv = c_chk.get("rule_version")
+        version_changed = bool(bv and cv and bv != cv)
+        regression = (
+            (bs in ("assessed", "partial") and cs in ("failed", "skipped", "missing"))
+            or (bs == "assessed" and cs == "partial")
+            or version_changed
         )
         if regression:
             has_regression = True
-        if bs != cs or bf != cf:
+        if bs != cs or bf != cf or version_changed:
             coverage_changes.append(
                 {
                     "rule_id": rid,
@@ -107,6 +137,8 @@ def compare_audits(
                     "candidate_status": cs,
                     "baseline_files_examined": bf,
                     "candidate_files_examined": cf,
+                    "baseline_rule_version": bv,
+                    "candidate_rule_version": cv,
                     "regression": regression,
                 }
             )
@@ -133,11 +165,15 @@ def compare_audits(
         for pf in ((candidate.get("coverage") or {}).get("parser_failures") or [])
         if isinstance(pf, dict)
     }
+    c_inventory = candidate.get("inventory") or {}
     c_oversized_paths = {
         ov.get("path")
-        for ov in ((candidate.get("inventory") or {}).get("oversized_skipped_files") or [])
+        for ov in (c_inventory.get("oversized_skipped_files") or [])
         if isinstance(ov, dict)
     }
+    raw_included_paths = c_inventory.get("included_paths")
+    c_has_included_inventory = isinstance(raw_included_paths, list)
+    c_included_paths = {str(p) for p in (raw_included_paths or []) if isinstance(p, str)}
 
     items: list[dict[str, Any]] = []
 
@@ -195,19 +231,38 @@ def compare_audits(
         for bf in b_list[len(c_list) :]:
             rid = str(bf.get("rule_id") or "")
             path = str(bf.get("path") or "")
+            base_chk = b_checks.get(rid) or {}
             cand_chk = c_checks.get(rid) or {}
             cand_status = cand_chk.get("status", "missing")
+            base_ver = base_chk.get("rule_version") or bf.get("rule_version")
+            cand_ver = cand_chk.get("rule_version")
             b_state = b_triage_map.get(str(bf.get("id")))
             if cand_status in ("failed", "skipped", "missing"):
                 cat = "cannot_compare"
                 reason = f"Rule `{rid}` was `{cand_status}` on the candidate revision, so absence cannot establish remediation."
+            elif base_ver and cand_ver and base_ver != cand_ver:
+                cat = "cannot_compare"
+                reason = (
+                    f"Rule `{rid}` version changed from `{base_ver}` to `{cand_ver}` between revisions, "
+                    "so absence cannot be compared automatically."
+                )
             elif path in c_parser_failed_paths or path in c_oversized_paths:
                 cat = "cannot_compare"
                 reason = f"File `{path}` had a parser failure or size skip in the candidate revision."
-            elif cand_status == "partial" and rid in ("SRC-FLASK-COOKIE", "SRC-EXPRESS-COOKIE", "CFG-TLS-VERIFY", "DEP-ADVISORY"):
-                # Partial on AST/advisory indicates ambiguous/unassessed items in that rule
+            elif cand_status == "partial":
                 cat = "cannot_compare"
                 reason = f"Rule `{rid}` finished with partial coverage on the candidate revision (`{cand_chk.get('reason', '')}`)."
+            elif (
+                rid not in _ARTIFACT_REMOVAL_RULES
+                and path
+                and c_has_included_inventory
+                and path not in c_included_paths
+            ):
+                cat = "cannot_compare"
+                reason = (
+                    f"File `{path}` is not present in the candidate snapshot (renamed, moved, or omitted), "
+                    "so absence of the finding cannot confirm remediation."
+                )
             else:
                 cat = "no_longer_observed"
                 reason = f"Rule `{rid}` completed cleanly on the candidate snapshot and did not emit this finding."

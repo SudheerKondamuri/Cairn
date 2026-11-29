@@ -12,6 +12,7 @@ import { ProofBand } from "@/components/landing/proof-band";
 import { WorkspaceBand } from "@/components/landing/workspace-band";
 import { CtaBand } from "@/components/landing/cta-band";
 import { FooterBand } from "@/components/landing/footer-band";
+import { LandingMobileNav } from "@/components/landing/landing-mobile-nav";
 import s from "@/components/landing/hero.module.css";
 import sec from "@/components/landing/sections.module.css";
 
@@ -89,6 +90,8 @@ export default function Home() {
                     aria-hidden="true"
                   />
                 </Link>
+
+                <LandingMobileNav />
               </div>
             </div>
 
@@ -160,7 +163,7 @@ export default function Home() {
                   width={588}
                   height={824}
                   sizes="(max-width: 760px) 85vw, 40vw"
-                  fetchPriority="high"
+                  priority
                   referrerPolicy="no-referrer"
                 />
               </div>

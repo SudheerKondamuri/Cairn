@@ -29,6 +29,24 @@ export function ClaimReviewView({
         ? "completed"
         : "neutral";
 
+  const isCiCheckEvidence =
+    review.predicate.rule_id.toLowerCase().includes("github") ||
+    review.predicate.rule_id.toLowerCase().includes("ci");
+  const provenanceSource = review.evidence_provenance?.source_type;
+  const provenanceLabel =
+    review.evidence_provenance?.label ||
+    (isCiCheckEvidence
+      ? "User-supplied CI evidence · Not provider-authenticated"
+      : "Static analysis observation");
+  const provenanceClass =
+    provenanceSource === "provider_fetched_ci" ||
+    review.evidence_provenance?.verified_by_provider
+      ? "provenance-chip is-provider"
+      : provenanceSource === "user_supplied_ci" ||
+          (!provenanceSource && isCiCheckEvidence)
+        ? "provenance-chip is-user"
+        : "provenance-chip";
+
   return (
     <>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", alignItems: "center" }}>
@@ -59,6 +77,7 @@ export function ClaimReviewView({
             )}{" "}
             {verdictLabel(review.verdict)}
           </span>
+          <span className={provenanceClass}>{provenanceLabel}</span>
           <span className="hero-meta-dot">·</span>
           <span>Claim review{reviewId ? ` · ${reviewId}` : ""}</span>
           {review.subject.resolved_sha && (
@@ -80,6 +99,13 @@ export function ClaimReviewView({
         </div>
 
         <p className="report-hero-summary">{review.summary}</p>
+
+        {review.claim_binding && !review.claim_binding.bound && (
+          <div className="inline-warning" role="status">
+            <strong>Claim does not reference the selected audit finding</strong>
+            <p>{review.claim_binding.reason}</p>
+          </div>
+        )}
 
         <div className="finding-metrics-grid">
           <div>

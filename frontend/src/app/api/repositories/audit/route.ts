@@ -71,6 +71,16 @@ export async function POST(request: Request) {
     if (data.osv_consent === true) {
       form.set("osv_consent", "1");
     }
+    if (typeof data.project_id === "string" && data.project_id.trim()) {
+      const pid = data.project_id.trim();
+      if (!/^prj-[a-zA-Z0-9-]{4,64}$/.test(pid)) {
+        return NextResponse.json(
+          { error: "Invalid project identifier." },
+          { status: 400 },
+        );
+      }
+      form.set("project_id", pid);
+    }
 
     const response = await upstream("/api/web/audits", {
       method: "POST",

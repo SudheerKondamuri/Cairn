@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   FileSearch,
+  FolderKanban,
   Inbox,
   Plus,
   RefreshCw,
@@ -80,6 +81,10 @@ export function WorkspaceDashboard() {
           </p>
         </div>
         <div className="entry-actions">
+          <Link className="subtle-button" href="/workspace/projects">
+            <FolderKanban size={15} aria-hidden="true" />
+            Projects
+          </Link>
           <Link className="subtle-button" href="/workspace/activity">
             Full activity <ArrowRight size={15} aria-hidden="true" />
           </Link>
@@ -113,42 +118,46 @@ export function WorkspaceDashboard() {
       >
         <div className="workspace-task-card">
           <div>
-            <h2>Verify a report</h2>
+            <h2>Audit a repository</h2>
             <p>
-              Check a submitted claim or revision against recorded checks,
-              fixtures, or source evidence.
+              Inspect an uploaded source archive or pinned GitHub commit with
+              read-only static checks, explicit coverage gaps, and revision
+              comparison.
             </p>
           </div>
           <div className="workspace-task-footer">
             <Link
               className="button primary-button"
-              href="/workspace/verifications/new"
+              href="/workspace/audits/new"
             >
-              <ShieldCheck size={17} aria-hidden="true" />
-              Verify a report
+              <FileSearch size={17} aria-hidden="true" />
+              Audit a repository
             </Link>
-            <span className="workspace-task-flag">Active workflow</span>
+            <span className="workspace-task-flag">
+              {auditEnabled
+                ? "Offline scanner ready"
+                : "Scanner gated · view setup"}
+            </span>
           </div>
         </div>
 
         <div className="workspace-task-card">
           <div>
-            <h2>Audit an application</h2>
+            <h2>Verify a finding</h2>
             <p>
-              Inspect an uploaded archive or pinned repository commit with
-              read-only static checks and coverage tracking.
+              Test one explicit security claim against a deterministic source
+              predicate, a saved audit finding, or recorded CI check evidence.
             </p>
           </div>
           <div className="workspace-task-footer">
-            <Link className="subtle-button" href="/workspace/audits/new">
-              <FileSearch size={17} aria-hidden="true" />
-              Audit an application
+            <Link
+              className="subtle-button"
+              href="/workspace/verifications/new"
+            >
+              <ShieldCheck size={17} aria-hidden="true" />
+              Verify a finding
             </Link>
-            <span className="workspace-task-flag">
-              {auditEnabled
-                ? "Scanner enabled"
-                : "Scanner gated · view setup"}
-            </span>
+            <span className="workspace-task-flag">Single-claim review</span>
           </div>
         </div>
       </section>
@@ -343,21 +352,54 @@ export function WorkspaceDashboard() {
       ) : (
         !error && (
           <div className="empty-state">
-            <Inbox size={32} aria-hidden="true" />
-            <h2>A clean workspace.</h2>
+            <Inbox size={30} aria-hidden="true" />
+            <h2>Start your first security review</h2>
             <p>
-              Verify a report claim, prepare an application audit, or inspect a
-              recorded example report first.
+              Your private workspace holds source audits, single-claim
+              verifications, and revision diffs. Start with a repository audit
+              or explore sanitized recordings first.
             </p>
+            <div className="workspace-onboarding-grid">
+              <div className="onboarding-step">
+                <span>01 · REPOSITORY AUDIT</span>
+                <strong>Scan a source snapshot</strong>
+                <p>
+                  Upload a .tar.gz archive or pick a connected GitHub commit for
+                  read-only static checks and coverage bounds.
+                </p>
+              </div>
+              <div className="onboarding-step">
+                <span>02 · CLAIM VERIFICATION</span>
+                <strong>Test a single finding</strong>
+                <p>
+                  Evaluate one explicit claim against AST rules, a saved finding,
+                  or CI evidence with explicit provenance.
+                </p>
+              </div>
+              <div className="onboarding-step">
+                <span>03 · RECORDED PROOF</span>
+                <strong>Inspect sanitized examples</strong>
+                <p>
+                  Review recorded Cairn audit and Firecracker proof bundles
+                  before uploading private source code.
+                </p>
+              </div>
+            </div>
             <div className="entry-actions">
               <Link
-                href="/workspace/verifications/new"
+                href="/workspace/audits/new"
                 className="button primary-button"
               >
-                <Plus size={16} aria-hidden="true" /> Verify a report
+                <Plus size={16} aria-hidden="true" /> Audit a repository
               </Link>
-              <Link href="/examples/northstar-patched" className="subtle-button">
-                Read a recorded example
+              <Link
+                href="/workspace/verifications/new"
+                className="subtle-button"
+              >
+                Verify a finding
+              </Link>
+              <Link href="/examples" className="subtle-button">
+                Inspect recorded examples
               </Link>
             </div>
           </div>

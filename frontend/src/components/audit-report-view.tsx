@@ -3,11 +3,14 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowDownToLine,
   ArrowLeft,
   CheckCircle2,
   FileCode2,
+  FolderKanban,
   GitCompare,
+  Info,
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
@@ -19,6 +22,8 @@ import type {
   FindingTriageState,
   TriageEvent,
 } from "@/lib/reports";
+import { summarizeAuditPresentation } from "@/lib/audit-coverage";
+import { isProjectComparableKey } from "@/lib/projects";
 import { CodeProse, countLabel } from "./code-prose";
 
 type AuditTab = "overview" | "evidence" | "coverage" | "compare";
@@ -26,6 +31,7 @@ type AuditTab = "overview" | "evidence" | "coverage" | "compare";
 export function AuditReportView({
   audit,
   auditId,
+  project = null,
   findingsState = [],
   triageEvents = [],
   comparableBaselines = [],
@@ -36,6 +42,11 @@ export function AuditReportView({
 }: {
   audit: ApplicationAudit;
   auditId: string;
+  project?: {
+    project_id: string;
+    name: string;
+    project_key: string;
+  } | null;
   findingsState?: FindingTriageState[];
   triageEvents?: TriageEvent[];
   comparableBaselines?: ComparableBaseline[];
@@ -238,11 +249,11 @@ export function AuditReportView({
   const compareError =
     compareState.baselineId === selectedBaselineParam ? compareState.error : "";
 
-  const assessedCount = audit.checks.filter((c) => c.status === "assessed").length;
-  const partialCount = audit.checks.filter((c) => c.status === "partial").length;
-  const skippedCount = audit.checks.filter(
-    (c) => c.status === "skipped" || c.status === "failed",
-  ).length;
+  const presentation = summarizeAuditPresentation({
+    checks: audit.checks,
+    findingsCount: audit.findings.length,
+    coverage: audit.coverage,
+  });
   const openCount = audit.findings.filter((f) => {
     const state = triageMap.get(f.id)?.triage_state || "open";
     return state === "open";
@@ -255,6 +266,15 @@ export function AuditReportView({
     ? triageEvents.filter((ev) => ev.finding_id === selectedFinding.id)
     : [];
 
+  const badgeClass =
+    presentation.badgeTone === "alert"
+      ? "alert"
+      : presentation.badgeTone === "warn"
+        ? "warn"
+        : presentation.badgeTone === "verified"
+          ? "clean"
+          : "neutral";
+
   return (
     <>
       <Link className="back-link" href={back}>
@@ -264,14 +284,32 @@ export function AuditReportView({
 
       <div className="report-hero">
         <div className="report-hero-meta">
-          <span className="status-badge completed">
-            {audit.findings.length ? (
+          <span className={`status-badge ${badgeClass}`}>
+            {presentation.badgeTone === "alert" ? (
               <ShieldAlert size={14} aria-hidden="true" />
-            ) : (
+            ) : presentation.badgeTone === "warn" ? (
+              <AlertTriangle size={14} aria-hidden="true" />
+            ) : presentation.badgeTone === "verified" ? (
               <CheckCircle2 size={14} aria-hidden="true" />
+            ) : (
+              <Info size={14} aria-hidden="true" />
             )}{" "}
-            Application audit
+            {presentation.badgeLabel}
           </span>
+          <span className="provenance-chip">
+            {readOnly
+              ? "Historical recorded evidence · sanitized"
+              : "Static analysis observation"}
+          </span>
+          {!readOnly && (project?.project_id || audit.source.project_id) && (
+            <Link
+              className="provenance-chip project-link-chip"
+              href={`/workspace/projects/${encodeURIComponent(project?.project_id || audit.source.project_id || "")}`}
+            >
+              <FolderKanban size={12} aria-hidden="true" />
+              Project: {project?.name || audit.source.display_name}
+            </Link>
+          )}
           <span className="hero-meta-dot">·</span>
           <span>{audit.source.display_name}</span>
           {audit.source.resolved_sha && (
@@ -285,7 +323,7 @@ export function AuditReportView({
         </div>
 
         <div className="report-hero-row">
-          <h1>{audit.coverage.headline}</h1>
+          <h1>{presentation.headline}</h1>
           <div className="report-hero-actions">
             <a className="subtle-button" href={download} download>
               <ArrowDownToLine size={15} aria-hidden="true" />
@@ -301,11 +339,28 @@ export function AuditReportView({
 
         <p className="report-hero-summary">
           {countLabel(openCount, "open finding")} ·{" "}
-          {countLabel(assessedCount, "check")} assessed
-          {partialCount ? ` · ${partialCount} partial` : ""}
-          {skippedCount ? ` · ${skippedCount} skipped` : ""} ·{" "}
+          {countLabel(presentation.assessedCount, "check")} assessed
+          {presentation.partialCount ? ` · ${presentation.partialCount} partial` : ""}
+          {presentation.failedCount ? ` · ${presentation.failedCount} failed` : ""}
+          {presentation.skippedCount ? ` · ${presentation.skippedCount} skipped` : ""} ·{" "}
           {countLabel(audit.inventory.included_file_count, "file")} inventoried
         </p>
+
+        {presentation.incompleteNotice && (
+          <div className="inline-warning" role="status">
+            <strong>Incomplete audit coverage</strong>
+            <p>{presentation.incompleteNotice}</p>
+            <div>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setUrlParams({ tab: "coverage" })}
+              >
+                Inspect Coverage &amp; gaps
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="finding-metrics-grid">
           <div>
@@ -381,12 +436,8 @@ export function AuditReportView({
         <section aria-label="Audit findings">
           {audit.findings.length === 0 ? (
             <div className="content-panel">
-              <h2>{audit.coverage.headline}</h2>
-              <p>
-                {audit.coverage.outcome === "no_supported_checks_applied"
-                  ? "None of the enabled checks matched files in this snapshot. Inspect Coverage & gaps for the languages and checks examined."
-                  : "All assessed static rules completed cleanly on the inspected files without triggering a finding. Runtime configuration, authorization, and unassessed layers still require independent verification."}
-              </p>
+              <h2>{presentation.headline}</h2>
+              <p>{presentation.emptyFindingsExplanation}</p>
             </div>
           ) : (
             <div className={`audit-desk-grid ${mobilePane === "detail" ? "mobile-show-detail" : "mobile-show-list"}`}>
@@ -727,10 +778,24 @@ export function AuditReportView({
 
           {!comparableBaselines.length && !selectedBaselineParam && (
             <p className="field-hint">
-              No earlier completed audit with the same project identity (
-              <code>{audit.source.project_key}</code>) is saved yet. Submit a
-              second snapshot using the same repository or project label to
-              enable comparison.
+              {!isProjectComparableKey(audit.source.project_key) &&
+              !project?.project_id &&
+              !audit.source.project_id ? (
+                <>
+                  This archive was submitted without a project assignment, so
+                  Cairn keeps it isolated and will not compare it against
+                  unrelated archives. Assign a{" "}
+                  <Link href="/workspace/projects">persistent project</Link> or
+                  project label on future audits to compare revisions safely.
+                </>
+              ) : (
+                <>
+                  No earlier completed audit with the same project identity (
+                  <code>{audit.source.project_key}</code>) is saved yet. Submit
+                  another snapshot under this project to enable revision
+                  comparison.
+                </>
+              )}
             </p>
           )}
 
@@ -768,10 +833,14 @@ export function AuditReportView({
                   <ul className="plain-list">
                     {activeCompare.coverage_changes.map((c) => (
                       <li key={c.rule_id}>
-                        <code>{c.rule_id}</code>: {c.baseline_status} (
-                        {c.baseline_files_examined} files) →{" "}
-                        {c.candidate_status} ({c.candidate_files_examined}{" "}
-                        files)
+                        <code>{c.rule_id}</code>:{" "}
+                        {c.baseline_rule_version &&
+                        c.candidate_rule_version &&
+                        c.baseline_rule_version !== c.candidate_rule_version
+                          ? `v${c.baseline_rule_version} → v${c.candidate_rule_version} · `
+                          : ""}
+                        {c.baseline_status} ({c.baseline_files_examined} files) →{" "}
+                        {c.candidate_status} ({c.candidate_files_examined} files)
                         {c.regression ? " · regression" : ""}
                       </li>
                     ))}
@@ -893,7 +962,17 @@ export function AuditReportView({
                       <code>{chk.rule_id}</code> (v{chk.rule_version})
                     </td>
                     <td data-label="Status">
-                      <span className={`status-badge ${chk.status === "assessed" ? "completed" : chk.status === "failed" ? "failed" : "neutral"}`}>
+                      <span
+                        className={`status-badge ${
+                          chk.status === "assessed"
+                            ? "completed"
+                            : chk.status === "failed"
+                              ? "failed"
+                              : chk.status === "partial"
+                                ? "warn"
+                                : "neutral"
+                        }`}
+                      >
                         {chk.status}
                       </span>
                     </td>

@@ -37,7 +37,7 @@ def _reset_schema():
         db.execute(
             """DROP TABLE IF EXISTS
                cairn_deletion_receipts, cairn_advisory_cache, cairn_comparisons, cairn_shares,
-               cairn_triage_events, cairn_findings, cairn_source_revisions,
+               cairn_triage_events, cairn_findings, cairn_source_revisions, cairn_projects,
                cairn_guest_cleanup, cairn_report_turns, cairn_admin_audit,
                cairn_allowance_requests, cairn_job_events, cairn_web_jobs,
                cairn_sessions, cairn_reservations, cairn_trial, cairn_identities,
@@ -474,10 +474,30 @@ def test_claim_reviews_api_modes_worker_and_isolation(tmp_path):
         headers={**svc, "X-Cairn-Session": tok_a},
     ).json
     assert saved_detail["result"]["verdict"] == "supported"
+    assert saved_detail["result"]["claim_binding"]["bound"] is True
     assert saved_detail["result"]["originating_finding"]["audit_id"] == audit_id
     assert saved_detail["result"]["originating_finding"]["finding_id"] == finding["id"]
 
-    # 3. github_checks mode always yields insufficient_evidence
+    # 2b. Unrelated claim text against a saved finding must settle as insufficient_evidence
+    unbound_sub = client.post(
+        "/api/web/claim-reviews",
+        headers={**svc, "X-Cairn-Session": tok_a, "Idempotency-Key": "claim-unbound-finding-0001"},
+        json={
+            "evidence_mode": "saved_finding",
+            "claim": "The README declares an MIT license.",
+            "originating_audit_id": audit_id,
+            "finding_id": finding["id"],
+        },
+    )
+    assert unbound_sub.status_code == 201, unbound_sub.json
+    unbound_detail = client.get(
+        f"/api/web/investigations/{unbound_sub.json['investigation_id']}",
+        headers={**svc, "X-Cairn-Session": tok_a},
+    ).json
+    assert unbound_detail["result"]["verdict"] == "insufficient_evidence"
+    assert unbound_detail["result"]["claim_binding"]["bound"] is False
+
+    # 3. github_checks mode always yields insufficient_evidence with explicit user-supplied provenance
     gh_sub = client.post(
         "/api/web/claim-reviews",
         headers={**svc, "X-Cairn-Session": tok_a, "Idempotency-Key": "claim-gh-checks-0001"},
@@ -496,6 +516,8 @@ def test_claim_reviews_api_modes_worker_and_isolation(tmp_path):
         headers={**svc, "X-Cairn-Session": tok_a},
     ).json
     assert gh_detail["result"]["verdict"] == "insufficient_evidence"
+    assert gh_detail["result"]["evidence_provenance"]["source_type"] == "user_supplied_ci"
+    assert gh_detail["result"]["evidence_provenance"]["verified_by_provider"] is False
 
     # 4. Ask offline Q&A on claim_review works cleanly
     qa = client.post(

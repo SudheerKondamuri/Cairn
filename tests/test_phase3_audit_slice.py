@@ -26,7 +26,7 @@ def _reset_schema():
         db.execute(
             """DROP TABLE IF EXISTS
                cairn_deletion_receipts, cairn_advisory_cache, cairn_comparisons, cairn_shares,
-               cairn_triage_events, cairn_findings, cairn_source_revisions,
+               cairn_triage_events, cairn_findings, cairn_source_revisions, cairn_projects,
                cairn_guest_cleanup, cairn_report_turns, cairn_admin_audit,
                cairn_allowance_requests, cairn_job_events, cairn_web_jobs,
                cairn_sessions, cairn_reservations, cairn_trial, cairn_identities,
@@ -89,6 +89,8 @@ def test_phase3_rules_positive_opposite_ambiguous_and_determinism():
         source_meta={"kind": "archive", "display_name": "ambig-sample"},
     )
     assert ambig["findings"] == []
+    assert ambig["coverage"]["outcome"] == "no_findings_with_incomplete_coverage"
+    assert "incomplete coverage" in ambig["coverage"]["headline"].lower()
     flask_chk = next(c for c in ambig["checks"] if c["rule_id"] == "SRC-FLASK-COOKIE")
     assert flask_chk["status"] == "partial"
     assert len(ambig["coverage"]["parser_failures"]) == 1
@@ -155,7 +157,7 @@ def test_audit_api_container_scanner_handshake_and_persistence(tmp_path):
     )
     assert submit.status_code == 202, submit.json
     job_id = submit.json["investigation_id"]
-    assert submit.json["detail_url"] == f"/operator/audits/{job_id}"
+    assert submit.json["detail_url"] == f"/workspace/audits/{job_id}"
 
     # Same key + same bytes returns accepted run idempotently; changed archive returns 409
     replay = client.post(

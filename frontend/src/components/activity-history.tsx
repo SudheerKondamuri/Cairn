@@ -97,16 +97,16 @@ function ActivityInner({
         </div>
         <div className="entry-actions">
           <Link
-            className={lockedWorkflow === "audit" ? "subtle-button" : "button primary-button"}
-            href="/workspace/verifications/new"
-          >
-            Verify a report
-          </Link>
-          <Link
-            className={lockedWorkflow === "audit" ? "button primary-button" : "subtle-button"}
+            className={lockedWorkflow === "verification" ? "subtle-button" : "button primary-button"}
             href="/workspace/audits/new"
           >
-            Audit an application
+            Audit a repository
+          </Link>
+          <Link
+            className={lockedWorkflow === "verification" ? "button primary-button" : "subtle-button"}
+            href="/workspace/verifications/new"
+          >
+            Verify a finding
           </Link>
         </div>
       </div>
@@ -311,10 +311,10 @@ function ActivityInner({
             </p>
             <div className="entry-actions">
               <Link
-                href="/workspace/verifications/new"
+                href={lockedWorkflow === "verification" ? "/workspace/verifications/new" : "/workspace/audits/new"}
                 className="button primary-button"
               >
-                Verify a report
+                {lockedWorkflow === "verification" ? "Verify a finding" : "Audit a repository"}
               </Link>
               <Link href="/examples" className="subtle-button">
                 Browse recorded examples

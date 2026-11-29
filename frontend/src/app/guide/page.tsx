@@ -14,17 +14,22 @@ export default async function Page() {
       <article className="content-panel workspace-entry">
         <h1>Using Cairn</h1>
         <p>
-          Cairn provides two distinct tools: <strong>Verify a report</strong>{" "}
-          (check a submitted security claim against recorded checks or source
-          evidence) and <strong>Audit an application</strong> (inspect a
-          supplied archive or pinned repository revision for supported findings
-          and coverage gaps).
+          Cairn provides two distinct workflows:{" "}
+          <strong>Audit a repository</strong> (inspect a supplied archive or
+          pinned repository revision for supported findings and coverage gaps)
+          and <strong>Verify a finding</strong> (check a specific security
+          claim against saved audit observations, recorded CI checks, or
+          isolated reproduction evidence).
         </p>
         <h2>Reading a Cairn report</h2>
         <p>
-          Start with the submitted claim or audit summary. Check which revision
-          or source digest Cairn recorded and whether the evidence covers the
-          conditions described in the report.
+          Start with the audit summary or submitted claim, then check the
+          provenance label and coverage status. Cairn distinguishes{" "}
+          <strong>static analysis observations</strong>,{" "}
+          <strong>provider-fetched evidence</strong>,{" "}
+          <strong>user-supplied evidence</strong>, and{" "}
+          <strong>historical recorded evidence</strong>, and never marks a run
+          clean when applicable checks were partial or failed.
         </p>
         <h2>What the finding means</h2>
         <dl className="fact-list">
@@ -52,16 +57,17 @@ export default async function Page() {
         </dl>
         <h2>Two ways to attach evidence</h2>
         <p>
-          <strong>Audit an application</strong> unpacks a bounded archive or
+          <strong>Audit a repository</strong> unpacks a bounded archive or
           pinned GitHub commit into an isolated offline, non-root scanner and
           evaluates six deterministic rules:{" "}
           <code>CFG-ENV-FILE</code>, <code>SRC-FLASK-COOKIE</code>,{" "}
           <code>SRC-EXPRESS-COOKIE</code>, <code>CFG-TLS-VERIFY</code>,{" "}
           <code>CFG-KEY-MATERIAL</code>, and exact-pin{" "}
           <code>DEP-ADVISORY</code> (with optional per-run OSV consent and a
-          7-day account cache). <strong>Verify a report</strong> checks one
-          explicit claim across a source snapshot predicate, a saved audit
-          finding, or recorded CI checks, settling honestly as{" "}
+          7-day account cache). <strong>Verify a finding</strong> checks one
+          explicit claim against a saved audit finding or submitted CI checks
+          (explicitly tagged as user-supplied unless fetched via an
+          authenticated provider API), settling honestly as{" "}
           <strong>Supported</strong>, <strong>Contradicted</strong>, or{" "}
           <strong>Insufficient evidence</strong>.
         </p>

@@ -26,6 +26,7 @@ import { InvestigationActions } from "./investigation-actions";
 import { AuditReportView } from "./audit-report-view";
 import { ClaimReviewView } from "./claim-review-view";
 import { ReportView } from "./report-view";
+import { buildJobProgressModel } from "@/lib/job-progress";
 
 type RecordData = {
   investigation_id: string;
@@ -47,6 +48,12 @@ type RecordData = {
   events: { message: string; stage?: string | null; created_at: string }[];
   cancel_requested: boolean;
   shared: boolean;
+  project_id?: string | null;
+  project?: {
+    project_id: string;
+    name: string;
+    project_key: string;
+  } | null;
 };
 
 const isTerminal = (data: RecordData) =>
@@ -119,6 +126,7 @@ export function VerificationDetail({ id }: { id: string }) {
             <AuditReportView
               audit={data.result}
               auditId={id}
+              project={data.project || null}
               findingsState={data.findings_state || []}
               triageEvents={data.triage_events || []}
               comparableBaselines={data.comparable_baselines || []}
@@ -174,143 +182,130 @@ export function VerificationDetail({ id }: { id: string }) {
     );
   }
 
-  // Case 2: LIVE RUNNING OR QUEUED (MISSION CONTROL VIEW)
+  // Case 2: LIVE RUNNING OR QUEUED (HONEST WORKFLOW PROGRESS VIEW)
   const isLive = ["queued", "running"].includes(data.status);
   const events = data.events || [];
   const startTimestamp = events.length > 0
     ? new Date(events[0].created_at).getTime()
     : new Date(data.created_at).getTime();
   const elapsedSeconds = Math.max(0, Math.floor((clock - startTimestamp) / 1000));
-
-  // Determine active pipeline stage monotonically
-  let currentStep = 1;
-  for (const ev of events) {
-    const msg = ev.message.toLowerCase();
-    if (msg.includes("upload") || msg.includes("dependencies") || msg.includes("dependency")) {
-      currentStep = Math.max(currentStep, 2);
-    }
-    if (
-      msg.includes("starting supplied application") ||
-      msg.includes("ready on guest loopback") ||
-      msg.includes("auto-adopting")
-    ) {
-      currentStep = Math.max(currentStep, 3);
-    }
-    if (msg.includes("running bounded") || msg.includes("tool:") || msg.includes("inspect")) {
-      currentStep = Math.max(currentStep, 4);
-    }
-    if (msg.includes("verdict") || msg.includes("recheck") || msg.includes("completed")) {
-      currentStep = Math.max(currentStep, 5);
-    }
-  }
+  const progress = buildJobProgressModel({
+    job_kind: data.job_kind,
+    status: data.status,
+    stage_name: data.stage_name,
+    events,
+  });
 
   if (isLive) {
     return (
       <>
         <Link className="back-link" href="/workspace">
-          <ArrowLeft size={15} />
-          Investigations
+          <ArrowLeft size={15} aria-hidden="true" />
+          {progress.backLabel}
         </Link>
 
         <div className="page-heading detail-heading">
           <div>
-            <div className="detail-label" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <div className="detail-label" style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               <span className={`status-badge ${data.status}`}>
                 <span className="live-pulse-dot" />
-                {data.status === "queued" ? "Queued in scheduler" : "Worker active"}
+                {data.status === "queued" ? "Queued" : "Running"}
               </span>
+              {data.stage_name && (
+                <span className="provenance-chip">Stage: {data.stage_name}</span>
+              )}
               <span>Started {formatDate(data.created_at)}</span>
             </div>
             <h1>
               {data.status === "queued"
-                ? data.job_kind === "claim_review" || data.job_kind === "application_audit"
-                  ? "Waiting for offline scanner"
-                  : "Waiting for sandbox allocation"
-                : data.job_kind === "claim_review"
-                  ? "Claim verification in progress"
-                  : data.job_kind === "application_audit"
-                    ? "Application audit in progress"
-                    : "Investigation in progress"}
+                ? progress.queuedHeadline
+                : progress.runningHeadline}
             </h1>
-            <p>
-              {data.job_kind === "claim_review" || data.job_kind === "application_audit"
-                ? "Snapshot is inspected strictly as data inside Cairn's non-root offline scanner. Status updates automatically."
-                : "Execution is isolated inside a dedicated Celesto Firecracker microVM. Telemetry updates automatically."}
-            </p>
+            <p>{progress.subtitle}</p>
             <code className="detail-id">{id}</code>
           </div>
           <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
             <span
-              style={{
-                fontFamily: "var(--mono)",
-                fontSize: "12px",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "6px 12px",
-                borderRadius: "5px",
-                background: "var(--app-soft)",
-                color: "var(--app-text)",
-                border: "1px solid var(--app-line)",
-              }}
+              className="provenance-chip"
+              aria-label={`Elapsed time ${elapsedSeconds} seconds`}
             >
-              <Clock size={13} /> {elapsedSeconds}s
+              <Clock size={13} aria-hidden="true" /> {elapsedSeconds}s
             </span>
-            <button className="subtle-button" disabled={loading} onClick={reload}>
-              <RefreshCw size={14} />
+            <button
+              type="button"
+              className="subtle-button"
+              disabled={loading}
+              onClick={reload}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
               Refresh
             </button>
             <button
+              type="button"
               className="subtle-button"
               disabled={cancelling || data.cancel_requested}
               onClick={cancelInvestigation}
-              style={{ color: "var(--accent)" }}
             >
-              <XCircle size={14} />
-              {data.cancel_requested || cancelling ? "Cancelling…" : "Cancel investigation"}
+              <XCircle size={14} aria-hidden="true" />
+              {data.cancel_requested || cancelling
+                ? "Cancelling…"
+                : progress.cancelLabel}
             </button>
           </div>
         </div>
 
-        {cancelError && <p role="alert" className="error-notice">{cancelError}</p>}
-        <div className="live-pipeline-bar">
-          {[
-            { num: "01", name: "Sandbox Boot", desc: "Firecracker KVM" },
-            { num: "02", name: "Dependencies", desc: "Package setup" },
-            { num: "03", name: "Application", desc: "Process & port" },
-            { num: "04", name: "Claim review", desc: "Dynamic probe" },
-            { num: "05", name: "Verification", desc: "Independent check" },
-          ].map((stage, idx) => {
+        {cancelError && (
+          <p role="alert" className="error-notice">
+            {cancelError}
+          </p>
+        )}
+
+        <div
+          className="live-pipeline-bar"
+          data-steps={progress.stages.length}
+          aria-label="Execution progress stages"
+        >
+          {progress.stages.map((stage, idx) => {
             const stepNum = idx + 1;
-            const isDone = currentStep > stepNum;
-            const isActive = currentStep === stepNum;
+            const isDone = progress.currentStep > stepNum;
+            const isActive = progress.currentStep === stepNum;
             return (
               <div
-                key={stage.num}
+                key={stage.key}
                 className={`live-pipeline-step ${isActive ? "active" : isDone ? "completed" : ""}`}
+                aria-current={isActive ? "step" : undefined}
               >
-                <span>Phase {stage.num}</span>
+                <span>Stage {stage.num}</span>
                 <strong>{stage.name}</strong>
-                <span style={{ fontSize: "11px", color: "var(--app-muted)" }}>{stage.desc}</span>
+                <span style={{ fontSize: "11px", color: "var(--app-muted)" }}>
+                  {stage.desc}
+                </span>
               </div>
             );
           })}
         </div>
 
-        {/* Live Stream Box */}
         <div className="live-stream-box">
           <div className="live-stream-header">
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Terminal size={14} />
-              <span>GUEST TELEMETRY LOG</span>
+              <Terminal size={14} aria-hidden="true" />
+              <span>{progress.logTitle.toUpperCase()}</span>
               <span style={{ color: "var(--app-muted)" }}>·</span>
               <span style={{ color: "var(--app-muted)", fontWeight: "normal" }}>
                 {events.length} event{events.length === 1 ? "" : "s"}
               </span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--app-muted)", fontSize: "11px" }}>
-              <Radio size={12} />
-              <span>Streaming</span>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                color: "var(--app-muted)",
+                fontSize: "11px",
+              }}
+            >
+              <Radio size={12} aria-hidden="true" />
+              <span>Polling every 2.5s</span>
             </div>
           </div>
           <ul className="live-event-list">
@@ -327,7 +322,18 @@ export function VerificationDetail({ id }: { id: string }) {
                     <span className="live-event-time">
                       {new Date(ev.created_at).toLocaleTimeString()}
                     </span>
-                    <div style={{ flex: 1, display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <div
+                      style={{
+                        flex: 1,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      {ev.stage && (
+                        <span className="tool-chip">{ev.stage}</span>
+                      )}
                       {isToolStart ? (
                         <>
                           <span className="tool-chip">dispatch</span>
@@ -342,8 +348,11 @@ export function VerificationDetail({ id }: { id: string }) {
                         <span>{ev.message}</span>
                       )}
                       {isLatest && (
-                        <span className="status-badge running" style={{ padding: "1px 6px", fontSize: "10px" }}>
-                          Current
+                        <span
+                          className="status-badge running"
+                          style={{ padding: "1px 6px", fontSize: "10px" }}
+                        >
+                          Latest
                         </span>
                       )}
                     </div>
@@ -351,22 +360,31 @@ export function VerificationDetail({ id }: { id: string }) {
                 );
               })
             ) : (
-              <li className="live-event-item" style={{ color: "var(--app-muted)", padding: "24px" }}>
-                Waiting for an available Celesto sandbox worker… The microVM allocation will begin momentarily.
+              <li
+                className="live-event-item"
+                style={{ color: "var(--app-muted)", padding: "24px" }}
+              >
+                {progress.waitingMessage}
               </li>
             )}
           </ul>
         </div>
 
-        {/* Collapsed Submission Details Accordion */}
         <details className="content-panel" style={{ marginTop: "24px" }}>
-          <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--app-muted)", fontSize: "13px" }}>
-            View submitted claim & runtime configuration
+          <summary
+            style={{
+              cursor: "pointer",
+              fontWeight: 600,
+              color: "var(--app-muted)",
+              fontSize: "13px",
+            }}
+          >
+            View submission record &amp; job configuration
           </summary>
           <div style={{ marginTop: "14px" }}>
-            <h3>Submitted Claim</h3>
-            <pre className="readable-pre">{data.report}</pre>
-            <h3 style={{ marginTop: "14px" }}>Runtime Manifest</h3>
+            <h3>Submitted specification</h3>
+            <pre className="readable-pre">{data.report || "None recorded."}</pre>
+            <h3 style={{ marginTop: "14px" }}>Job manifest</h3>
             <pre>{JSON.stringify(data.manifest, null, 2)}</pre>
           </div>
         </details>
@@ -378,8 +396,8 @@ export function VerificationDetail({ id }: { id: string }) {
   return (
     <>
       <Link className="back-link" href="/workspace">
-        <ArrowLeft size={15} />
-        Investigations
+        <ArrowLeft size={15} aria-hidden="true" />
+        {progress.backLabel}
       </Link>
       <div className="page-heading">
         <div>
@@ -389,21 +407,39 @@ export function VerificationDetail({ id }: { id: string }) {
             </span>
             <span>{formatDate(data.updated_at)}</span>
           </div>
-          <h1>{data.status === "cancelled" ? "Investigation cancelled" : "Investigation Interrupted"}</h1>
+          <h1>
+            {data.status === "cancelled"
+              ? progress.cancelledTitle
+              : progress.failedTitle}
+          </h1>
           <code className="detail-id">{id}</code>
         </div>
-        <button className="subtle-button" disabled={loading} onClick={reload}>
-          <RefreshCw size={16} />
-          Refresh
-        </button>
+        <div className="entry-actions">
+          <Link className="button primary-button" href={progress.retryHref}>
+            {progress.retryLabel}
+          </Link>
+          <button
+            type="button"
+            className="subtle-button"
+            disabled={loading}
+            onClick={reload}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="job-state-panel">
-        <h2>{data.status === "cancelled" ? "Run halted by user request" : "Execution halted with an error"}</h2>
+        <h2>
+          {data.status === "cancelled"
+            ? "Run halted by user request"
+            : "Execution halted with an error"}
+        </h2>
         <p>
           {data.status === "cancelled"
-            ? "The cancellation request was recorded. See the activity log for the last reported event."
-            : "Review the recorded error and last activity below."}
+            ? "The cancellation request was recorded. Review the activity log below for the last completed stage."
+            : "Review the recorded error and activity log below before retrying."}
         </p>
         {data.error && <pre className="recorded-error">{data.error}</pre>}
       </div>
@@ -411,12 +447,19 @@ export function VerificationDetail({ id }: { id: string }) {
       {events.length > 0 && (
         <div className="live-stream-box" style={{ marginTop: "20px" }}>
           <div className="live-stream-header">
-            <span>ACTIVITY LOG PRIOR TO HALT ({events.length} events)</span>
+            <span>
+              {progress.logTitle.toUpperCase()} PRIOR TO HALT ({events.length} events)
+            </span>
           </div>
           <ul className="live-event-list">
             {[...events].reverse().map((ev, i) => (
-              <li key={`${ev.created_at}-${events.length - i}`} className="live-event-item">
-                <span className="live-event-time">{new Date(ev.created_at).toLocaleTimeString()}</span>
+              <li
+                key={`${ev.created_at}-${events.length - i}`}
+                className="live-event-item"
+              >
+                <span className="live-event-time">
+                  {new Date(ev.created_at).toLocaleTimeString()}
+                </span>
                 <span>{ev.message}</span>
               </li>
             ))}

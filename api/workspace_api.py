@@ -392,6 +392,77 @@ def register_workspace_api(app):
         except OSError:
             return _err('storage_unavailable', 'Source storage is unavailable.', 503, retryable=True)
 
+    @bp.route('/projects', methods=['GET', 'POST'])
+    def projects_collection():
+        user = identity()
+        account = user['account_id']
+        if request.method == 'GET':
+            include_archived = request.args.get('include_archived', '') in ('1', 'true', 'yes')
+            return serialize({'items': store.list_projects(account, include_archived=include_archived)})
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return _err('invalid_request', 'Expected a JSON project payload.', 400)
+        name = str(payload.get('name') or '').strip()
+        if not 1 <= len(name) <= 120:
+            return _err('invalid_project', 'Enter a project name between 1 and 120 characters.', 422)
+        description = str(payload.get('description') or '').strip()[:500]
+        source_kind = str(payload.get('source_kind') or 'archive').strip()
+        if source_kind not in ('archive', 'github_repository', 'mixed'):
+            return _err('invalid_project', 'Unsupported project source kind.', 422)
+        repo_full = str(payload.get('repository_full_name') or '').strip() or None
+        if repo_full and (not re.fullmatch(r'[\w.-]+/[\w.-]+', repo_full) or len(repo_full) > 200):
+            return _err('invalid_repository', 'Enter a valid GitHub repository in owner/name format.', 422)
+        default_ref = str(payload.get('default_ref') or '').strip()[:200] or None
+        settings = payload.get('settings') if isinstance(payload.get('settings'), dict) else {}
+        try:
+            proj, created = store.create_project(
+                account,
+                name=name,
+                description=description,
+                source_kind=source_kind,
+                repository_full_name=repo_full,
+                default_ref=default_ref,
+                settings=settings,
+            )
+        except ValueError as exc:
+            return _err('invalid_project', str(exc), 422)
+        return serialize({'project': proj, 'created': created}), (201 if created else 200)
+
+    @bp.route('/projects/<project_id>', methods=['GET', 'PATCH'])
+    def project_detail(project_id):
+        account = identity()['account_id']
+        if not re.fullmatch(r'prj-[a-zA-Z0-9-]{4,64}', project_id):
+            raise AdmissionDenied('not_found')
+        if request.method == 'GET':
+            proj = store.get_project(account, project_id)
+            if not proj:
+                raise AdmissionDenied('not_found')
+            return serialize({'project': proj})
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return _err('invalid_request', 'Expected a JSON project update payload.', 400)
+        archived = payload.get('archived')
+        if archived is not None and type(archived) is not bool:
+            return _err('invalid_project', 'Archived flag must be a boolean.', 422)
+        settings = payload.get('settings')
+        if settings is not None and not isinstance(settings, dict):
+            return _err('invalid_project', 'Project settings must be a JSON object.', 422)
+        try:
+            updated = store.update_project(
+                account,
+                project_id,
+                name=payload.get('name') if 'name' in payload else None,
+                description=payload.get('description') if 'description' in payload else None,
+                default_ref=payload.get('default_ref') if 'default_ref' in payload else None,
+                settings=settings,
+                archived=archived,
+            )
+        except AdmissionDenied:
+            raise
+        except ValueError as exc:
+            return _err('invalid_project', str(exc), 422)
+        return serialize({'project': updated})
+
     @bp.post('/audits')
     def submit_audit():
         user = identity()
@@ -405,6 +476,15 @@ def register_workspace_api(app):
         source = request.files.get('source')
         if not source:
             return _err('missing_source', 'Upload a .tar.gz source archive or import an authorized GitHub snapshot.', 400)
+
+        requested_project_id = request.form.get('project_id', '').strip()
+        linked_project = None
+        if requested_project_id:
+            if not re.fullmatch(r'prj-[a-zA-Z0-9-]{4,64}', requested_project_id):
+                return _err('invalid_project', 'Invalid project identifier.', 400)
+            linked_project = store.get_project(user['account_id'], requested_project_id)
+            if not linked_project:
+                raise AdmissionDenied('not_found')
 
         archive_project = request.form.get('archive_project', '').strip()
         if archive_project and not re.fullmatch(r'[A-Za-z0-9._/-]{1,120}', archive_project):
@@ -448,17 +528,38 @@ def register_workspace_api(app):
             else:
                 validate_source_archive(path)
             archive_sha = archive_file_sha256(path)
-            project_key = (
-                f'gh:{src_repo_id}'
-                if src_repo_id
-                else (f'gh_name:{src_repo}' if src_repo else f'arc:{archive_project or "default"}')
-            )
-            display_name = src_repo or archive_project or 'Uploaded source archive'
+            if linked_project is not None:
+                project_id = linked_project['project_id']
+                project_key = linked_project['project_key']
+                display_name = linked_project['name']
+            elif src_repo_id or src_repo or archive_project:
+                project_key = (
+                    f'gh:{src_repo_id}'
+                    if src_repo_id
+                    else (f'gh_name:{src_repo}' if src_repo else f'arc:{archive_project}')
+                )
+                display_name = src_repo or archive_project
+                ensured = store.ensure_project(
+                    user['account_id'],
+                    project_key=project_key,
+                    name=display_name,
+                    source_kind='github_repository' if (src_repo_id or src_repo) else 'archive',
+                    repository_id=src_repo_id,
+                    repository_full_name=src_repo,
+                    default_ref=src_ref,
+                )
+                project_id = ensured['project_id'] if ensured else None
+            else:
+                project_id = None
+                project_key = f'arc_unscoped:{archive_sha[:16]}'
+                display_name = 'Uploaded source archive'
+
             manifest = {
                 'kind': 'application_audit',
                 'schema_version': 1,
                 'source_kind': 'github_commit' if src_repo and src_commit else 'archive',
                 'project_key': project_key,
+                'project_id': project_id,
                 'display_name': display_name,
                 'repository_id': src_repo_id,
                 'repository': src_repo,
@@ -474,6 +575,7 @@ def register_workspace_api(app):
                 {
                     'archive_sha256': archive_sha,
                     'project_key': project_key,
+                    'project_id': project_id,
                     'resolved_sha': src_commit,
                     'rule_profile': rule_profile,
                     'osv_consent': osv_consent,
@@ -485,6 +587,7 @@ def register_workspace_api(app):
             source_rev = {
                 'source_kind': manifest['source_kind'],
                 'project_key': project_key,
+                'project_id': project_id,
                 'repository_id': src_repo_id,
                 'display_name': display_name,
                 'submitted_ref': src_ref,
@@ -503,6 +606,7 @@ def register_workspace_api(app):
                 request_id=_request_id(),
                 archive_sha256=archive_sha,
                 source_revision=source_rev,
+                project_id=project_id,
                 initial_event='Audit accepted and queued for isolated analysis.',
             )
             if not created:
@@ -510,8 +614,9 @@ def register_workspace_api(app):
             return {
                 'investigation_id': job_id,
                 'audit_id': job_id,
+                'project_id': project_id,
                 'status': 'queued',
-                'detail_url': f'/operator/audits/{job_id}',
+                'detail_url': f'/workspace/audits/{job_id}',
             }, 202
         except ArchiveTooLargeError as exc:
             path.unlink(missing_ok=True)
@@ -534,8 +639,17 @@ def register_workspace_api(app):
         job['findings_state'] = store.get_findings(account, job_id)
         job['triage_events'] = store.list_triage_events(account, job_id)
         job['comparable_baselines'] = store.list_comparable_audits(account, job_id)
+        if job.get('project_id'):
+            proj = store.get_project(account, job['project_id'])
+            if proj:
+                job['project'] = {
+                    'project_id': proj['project_id'],
+                    'name': proj['name'],
+                    'slug': proj['slug'],
+                    'project_key': proj['project_key'],
+                }
         job['capabilities'] = capabilities_payload()
-        job['detail_url'] = f'/operator/audits/{job_id}'
+        job['detail_url'] = f'/workspace/audits/{job_id}'
         return serialize(job)
 
     @bp.patch('/audits/<job_id>/findings/<finding_id>')
@@ -659,12 +773,13 @@ def register_workspace_api(app):
                 commit=rev['commit'],
                 checks=rev['checks'],
                 total_checks=rev['total_checks'],
+                provenance='user_supplied',
             )
             digest = hashlib.sha256(
                 json.dumps({'kind': 'claim_review', 'mode': mode, 'claim': raw_claim, 'report_text': report_text, 'repository': rev['repository'], 'commit': rev['commit']}, sort_keys=True).encode()
             ).hexdigest()
             job_id, created = store.save_review(user['account_id'], key, digest, result)
-            return {'investigation_id': job_id, 'status': 'completed', 'detail_url': f'/operator/investigations/{job_id}'}, (201 if created else 200)
+            return {'investigation_id': job_id, 'status': 'completed', 'detail_url': f'/workspace/verifications/{job_id}'}, (201 if created else 200)
 
         if mode == 'saved_finding':
             audit_id = str(payload.get('originating_audit_id') or '').strip()
@@ -703,7 +818,7 @@ def register_workspace_api(app):
                 json.dumps({'kind': 'claim_review', 'mode': mode, 'claim': raw_claim, 'report_text': report_text, 'audit_id': audit_id, 'finding_id': finding_id}, sort_keys=True).encode()
             ).hexdigest()
             job_id, created = store.save_review(user['account_id'], key, digest, result)
-            return {'investigation_id': job_id, 'status': 'completed', 'detail_url': f'/operator/investigations/{job_id}'}, (201 if created else 200)
+            return {'investigation_id': job_id, 'status': 'completed', 'detail_url': f'/workspace/verifications/{job_id}'}, (201 if created else 200)
 
         # mode == 'source_check': snapshot archive + deterministic predicate
         if request.content_length and request.content_length > 11 * 1024 * 1024:
@@ -768,7 +883,7 @@ def register_workspace_api(app):
             )
             if not created:
                 path.unlink(missing_ok=True)
-            return {'investigation_id': job_id, 'status': 'queued', 'detail_url': f'/operator/investigations/{job_id}'}, 202
+            return {'investigation_id': job_id, 'status': 'queued', 'detail_url': f'/workspace/verifications/{job_id}'}, 202
         except ArchiveTooLargeError as exc:
             path.unlink(missing_ok=True)
             return _err('archive_too_large', str(exc)[:300], 413)

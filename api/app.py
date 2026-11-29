@@ -43,8 +43,8 @@ def create_app(
         FEATURE_APPLICATION_AUDIT=os.getenv("CAIRN_FEATURE_APPLICATION_AUDIT", "false").lower() in ("1", "true", "yes"),
         FEATURE_CLAIM_REVIEW=os.getenv("CAIRN_FEATURE_CLAIM_REVIEW", "true").lower() in ("1", "true", "yes"),
         CAPABILITY_LOCAL_SCANNER=os.getenv("CAIRN_LOCAL_SCANNER_ENABLED", "false").lower() in ("1", "true", "yes"),
-        CAPABILITY_CLOUD_ISOLATION=bool(os.getenv("CELESTO_API_TOKEN", "").strip()),
-        CAPABILITY_GITHUB_APP=bool(os.getenv("GITHUB_APP_ID", "").strip()),
+        CAPABILITY_CLOUD_ISOLATION=bool((os.getenv("CELESTO_API_KEY") or os.getenv("CELESTO_API_TOKEN") or "").strip()),
+        CAPABILITY_GITHUB_APP=bool((os.getenv("GITHUB_APP_ID") or os.getenv("GITHUB_APP_SLUG") or "").strip()),
         API_RATE_LIMIT=int(os.getenv("CAIRN_API_RATE_LIMIT", "60")),
         API_RATE_WINDOW_S=float(os.getenv("CAIRN_API_RATE_WINDOW_S", "60")),
     )

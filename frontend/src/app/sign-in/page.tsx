@@ -78,6 +78,7 @@ export default async function Page({
               height="824"
               sizes="(max-width: 740px) 1px, (max-width: 1100px) 32vw, 350px"
               alt=""
+              priority
             />
             <Link className={s.guideLink} href="/guide">
               How Cairn reviews code{" "}

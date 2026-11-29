@@ -149,6 +149,8 @@ export function verdictLabel(verdict: string) {
         audit_completed: "Audit completed",
         findings_present: "Findings observed",
         no_findings_in_assessed_checks: "No findings in assessed checks",
+        no_findings_with_incomplete_coverage: "Incomplete coverage",
+        checks_failed: "Checks failed",
         no_supported_checks_applied: "No supported checks applied",
       } as Record<string, string>
     )[verdict] || "Outcome unavailable"
@@ -358,6 +360,8 @@ export type AuditComparison = {
     rule_id: string;
     baseline_status: string;
     candidate_status: string;
+    baseline_rule_version?: string;
+    candidate_rule_version?: string;
     baseline_files_examined: number;
     candidate_files_examined: number;
     regression: boolean;
@@ -376,6 +380,7 @@ export type ApplicationAudit = {
   };
   source: {
     kind: string;
+    project_id?: string | null;
     project_key: string;
     display_name: string;
     repository_id?: number | null;
@@ -444,6 +449,16 @@ export type ClaimReview = {
   claim: string;
   summary: string;
   private_report_text?: string;
+  evidence_provenance?: {
+    source_type: string;
+    verified_by_provider: boolean;
+    label: string;
+  };
+  claim_binding?: {
+    bound: boolean;
+    matched_signals: string[];
+    reason: string;
+  };
   predicate: {
     rule_id: string;
     condition: string;

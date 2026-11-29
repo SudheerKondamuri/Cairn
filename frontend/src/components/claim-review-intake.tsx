@@ -96,13 +96,13 @@ export function ClaimReviewIntake({
   }>({ id: "", audit: null });
   const [selectedFindingId, setSelectedFindingId] = useState(initialFinding);
 
-  // github_checks fields
+  // github_checks fields (no fictional defaults in production forms)
   const [repos, setRepos] = useState<RepoOption[]>([]);
   const [repoConnected, setRepoConnected] = useState(false);
   const [selectedRepoId, setSelectedRepoId] = useState<number>(0);
-  const [manualRepo, setManualRepo] = useState("acme/web-portal");
-  const [manualCommit, setManualCommit] = useState("a".repeat(40));
-  const [manualCheckName, setManualCheckName] = useState("ci / unit-tests");
+  const [manualRepo, setManualRepo] = useState("");
+  const [manualCommit, setManualCommit] = useState("");
+  const [manualCheckName, setManualCheckName] = useState("");
   const [manualCheckOutcome, setManualCheckOutcome] = useState("success");
   const [gitRef, setGitRef] = useState("");
 
@@ -361,10 +361,29 @@ export function ClaimReviewIntake({
     }
 
     // github_checks mode
+    const usingConnectedGitHub = githubAvailable && repoConnected && selectedRepoId > 0;
+    if (!usingConnectedGitHub) {
+      const repoTrimmed = manualRepo.trim();
+      const commitTrimmed = manualCommit.trim();
+      const checkNameTrimmed = manualCheckName.trim();
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repoTrimmed)) {
+        setError("Enter a repository in owner/name format (for example org/service-api).");
+        return;
+      }
+      if (!/^[0-9a-f]{40}$/i.test(commitTrimmed)) {
+        setError("Enter a full 40-character hexadecimal Git commit SHA.");
+        return;
+      }
+      if (!checkNameTrimmed) {
+        setError("Enter the exact CI check run name being recorded.");
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       let res: Response;
-      if (githubAvailable && repoConnected && selectedRepoId > 0) {
+      if (usingConnectedGitHub) {
         res = await fetch("/api/repositories", {
           method: "POST",
           headers: {
@@ -389,21 +408,21 @@ export function ClaimReviewIntake({
             claim: trimmedClaim,
             report_text: reportText.trim(),
             repository: manualRepo.trim(),
-            commit: manualCommit.trim(),
-            checks: [{ id: 1, name: manualCheckName.trim() || "ci / checks", outcome: manualCheckOutcome }],
+            commit: manualCommit.trim().toLowerCase(),
+            checks: [{ id: 1, name: manualCheckName.trim(), outcome: manualCheckOutcome }],
             total_checks: 1,
           }),
         });
       }
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(body.message || body.error || "Unable to record GitHub check evidence.");
+        setError(body.message || body.error || "Unable to record CI check evidence.");
         return;
       }
       resetKey();
       router.push(`/workspace/verifications/${encodeURIComponent(body.investigation_id)}`);
     } catch {
-      setError("Unable to submit GitHub check evidence.");
+      setError("Unable to submit CI check evidence.");
     } finally {
       setBusy(false);
     }
@@ -666,6 +685,11 @@ export function ClaimReviewIntake({
           <div className="claim-mode-panel">
             {githubAvailable && repoConnected && repos.length > 0 ? (
               <>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                  <span className="provenance-chip is-provider">
+                    Provider-fetched evidence · GitHub API
+                  </span>
+                </div>
                 <label htmlFor="gh-claim-repo">
                   Connected GitHub repository
                   <select
@@ -700,17 +724,26 @@ export function ClaimReviewIntake({
               </>
             ) : (
               <>
-                <p className="field-hint">
-                  Record a CI check-run snapshot for a commit. Passing checks alone
-                  always settle as <strong>Insufficient evidence</strong> and explain
-                  which source or runtime evidence is still needed.
-                </p>
+                <div className="inline-warning" role="status">
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                    <span className="provenance-chip is-user">
+                      User-supplied evidence · Not provider-authenticated
+                    </span>
+                  </div>
+                  <p>
+                    Manual CI check records preserve what you supply without
+                    independent GitHub API verification. Passing checks alone
+                    always settle as <strong>Insufficient evidence</strong> and
+                    explain which source or runtime evidence is still needed.
+                  </p>
+                </div>
                 <div className="field-grid">
                   <label htmlFor="gh-manual-repo">
                     Repository (owner/name)
                     <input
                       id="gh-manual-repo"
                       type="text"
+                      placeholder="owner/repository"
                       value={manualRepo}
                       onChange={(e) => {
                         setManualRepo(e.target.value);
@@ -724,6 +757,7 @@ export function ClaimReviewIntake({
                       id="gh-manual-commit"
                       type="text"
                       maxLength={40}
+                      placeholder="0123456789abcdef0123456789abcdef01234567"
                       value={manualCommit}
                       onChange={(e) => {
                         setManualCommit(e.target.value);
@@ -738,8 +772,12 @@ export function ClaimReviewIntake({
                     <input
                       id="gh-check-name"
                       type="text"
+                      placeholder="e.g. ci / unit-tests"
                       value={manualCheckName}
-                      onChange={(e) => setManualCheckName(e.target.value)}
+                      onChange={(e) => {
+                        setManualCheckName(e.target.value);
+                        resetKey();
+                      }}
                     />
                   </label>
                   <label htmlFor="gh-check-outcome">
@@ -747,7 +785,10 @@ export function ClaimReviewIntake({
                     <select
                       id="gh-check-outcome"
                       value={manualCheckOutcome}
-                      onChange={(e) => setManualCheckOutcome(e.target.value)}
+                      onChange={(e) => {
+                        setManualCheckOutcome(e.target.value);
+                        resetKey();
+                      }}
                     >
                       <option value="success">success</option>
                       <option value="failure">failure</option>

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import {
   configuredProviders,
@@ -7,7 +8,7 @@ import {
 import { AuditIntake } from "@/components/audit-intake";
 
 export const metadata = {
-  title: "Audit an application · Cairn",
+  title: "Audit a repository · Cairn",
   robots: { index: false, follow: false },
 };
 
@@ -17,10 +18,18 @@ export default async function Page() {
   const capabilities = account.capabilities ?? defaultCapabilitiesFromEnv();
   const providers = configuredProviders();
   return (
-    <AuditIntake
-      capabilities={capabilities}
-      hasGitHub={providers.github || capabilities.dependencies.github_app === "available"}
-    />
+    <Suspense
+      fallback={
+        <div className="loading-state" role="status">
+          Loading repository audit form…
+        </div>
+      }
+    >
+      <AuditIntake
+        capabilities={capabilities}
+        hasGitHub={providers.github || capabilities.dependencies.github_app === "available"}
+      />
+    </Suspense>
   );
 }
 

@@ -29,7 +29,7 @@ def _reset_schema():
         db.execute(
             """DROP TABLE IF EXISTS
                cairn_deletion_receipts, cairn_advisory_cache, cairn_comparisons, cairn_shares,
-               cairn_triage_events, cairn_findings, cairn_source_revisions,
+               cairn_triage_events, cairn_findings, cairn_source_revisions, cairn_projects,
                cairn_guest_cleanup, cairn_report_turns, cairn_admin_audit,
                cairn_allowance_requests, cairn_job_events, cairn_web_jobs,
                cairn_sessions, cairn_reservations, cairn_trial, cairn_identities,
@@ -99,6 +99,22 @@ def test_comparison_line_shifts_coverage_regression_and_incompatibility(tmp_path
     incompat = compare_audits(rep_a, rep_other, baseline_id="inv-a", candidate_id="inv-other")
     assert incompat["comparable"] is False
     assert "different projects" in incompat["compatibility"]["reason"]
+
+    # Unscoped / legacy arc:default archives must not be compared
+    rep_unscoped_a = analyze_source_tree(rev_a, source_meta={"kind": "archive", "project_key": "arc:default", "display_name": "unnamed"})
+    rep_unscoped_b = analyze_source_tree(rev_b, source_meta={"kind": "archive", "project_key": "arc:default", "display_name": "unnamed"})
+    unscoped_diff = compare_audits(rep_unscoped_a, rep_unscoped_b, baseline_id="inv-u1", candidate_id="inv-u2")
+    assert unscoped_diff["comparable"] is False
+
+    # Missing code file in candidate must be classified as cannot_compare rather than no_longer_observed
+    rep_tls_only = analyze_source_tree(
+        FIXTURES / "audit_tls_and_keys",
+        source_meta={"kind": "archive", "project_key": "arc:demo", "display_name": "demo"},
+    )
+    missing_file_diff = compare_audits(rep_a, rep_tls_only, baseline_id="inv-a", candidate_id="inv-tls")
+    assert missing_file_diff["comparable"] is True
+    cookie_missing = next(i for i in missing_file_diff["items"] if i["rule_id"] == "SRC-FLASK-COOKIE")
+    assert cookie_missing["category"] == "cannot_compare"
 
 
 def test_triage_concurrency_compare_api_and_scoped_conversation(tmp_path):
@@ -184,9 +200,32 @@ def test_triage_concurrency_compare_api_and_scoped_conversation(tmp_path):
     )
     assert reopened.status_code == 200 and reopened.json["finding"]["triage_version"] == 3
 
-    # Detail includes triage events & comparable baselines
+    # Detail includes triage events, linked project, & chronological comparable baselines
     detail = client.get(f"/api/web/audits/{cand_id}", headers=hdr_a).json
     assert [b["investigation_id"] for b in detail["comparable_baselines"]] == [base_id]
+    assert detail["project"] and detail["project"]["project_id"].startswith("prj-")
+
+    # Earlier baseline must NOT list newer candidate as a baseline
+    base_detail = client.get(f"/api/web/audits/{base_id}", headers=hdr_a).json
+    assert base_detail["comparable_baselines"] == []
+
+    # Persistent project CRUD and ownership isolation
+    projects_res = client.get("/api/web/projects", headers=hdr_a)
+    assert projects_res.status_code == 200
+    proj_id = detail["project"]["project_id"]
+    assert any(p["project_id"] == proj_id for p in projects_res.json["items"])
+    proj_detail = client.get(f"/api/web/projects/{proj_id}", headers=hdr_a)
+    assert proj_detail.status_code == 200
+    assert len(proj_detail.json["project"]["audits"]) == 2
+    cross_proj = client.get(f"/api/web/projects/{proj_id}", headers={**svc, "X-Cairn-Session": tok_b})
+    assert cross_proj.status_code == 404
+    patched_proj = client.patch(
+        f"/api/web/projects/{proj_id}",
+        headers=hdr_a,
+        json={"description": "Production Flask service"},
+    )
+    assert patched_proj.status_code == 200
+    assert patched_proj.json["project"]["description"] == "Production Flask service"
 
     # Compare endpoint succeeds for owner, blocks cross-account with 404
     cmp_res = client.get(f"/api/web/audits/{cand_id}/compare?baseline={base_id}", headers=hdr_a)
@@ -196,7 +235,7 @@ def test_triage_concurrency_compare_api_and_scoped_conversation(tmp_path):
     cross_cmp = client.get(f"/api/web/audits/{cand_id}/compare?baseline={other_id}", headers=hdr_a)
     assert cross_cmp.status_code == 404
 
-    # Scoped Q&A citing comparison and finding, plus idempotency scope conflict
+    # Scoped Q&A citing comparison and finding ("Why was this flagged?"), plus idempotency scope conflict
     q_key = str(uuid4())
     qa_cmp = client.post(
         f"/api/web/investigations/{cand_id}/conversation",
@@ -206,6 +245,14 @@ def test_triage_concurrency_compare_api_and_scoped_conversation(tmp_path):
     assert qa_cmp.status_code == 201
     cite_ids = {c["id"] for c in qa_cmp.json["citations"]}
     assert "comparison-summary" in cite_ids
+
+    qa_why = client.post(
+        f"/api/web/investigations/{base_id}/conversation",
+        headers={**hdr_a, "Idempotency-Key": str(uuid4())},
+        json={"question": "Why was this flagged?", "mode": "offline", "finding_id": "f-01"},
+    )
+    assert qa_why.status_code == 201
+    assert any(c["id"] in {"selected-finding", "finding-f-01"} for c in qa_why.json["citations"])
 
     qa_conflict = client.post(
         f"/api/web/investigations/{cand_id}/conversation",

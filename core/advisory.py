@@ -11,7 +11,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from core.static_analyzer import CONFIDENCE_ORDER, MAX_PERSISTED_FINDINGS, SEVERITY_ORDER, compute_finding_fingerprint
+from core.static_analyzer import (
+    CONFIDENCE_ORDER,
+    MAX_PERSISTED_FINDINGS,
+    SEVERITY_ORDER,
+    compute_finding_fingerprint,
+    summarize_audit_coverage,
+)
 
 OSV_QUERY_URL = "https://api.osv.dev/v1/query"
 DEFAULT_FRESHNESS_DAYS = 7
@@ -404,17 +410,8 @@ def _set_dep_check(out: dict[str, Any], *, status: str, reason: str, examined: i
 def _recompute_summary(out: dict[str, Any]) -> dict[str, Any]:
     checks = list(out.get("checks") or [])
     findings = list(out.get("findings") or [])
-    applicable = [c for c in checks if c.get("status") in ("assessed", "partial")]
-    if findings:
-        f_word = "finding" if len(findings) == 1 else "findings"
-        c_word = "check" if len(applicable) == 1 else "checks"
-        out["coverage"]["headline"] = f"{len(findings)} {f_word} in {len(applicable)} assessed {c_word}"
-        out["coverage"]["outcome"] = "findings_present"
-    elif applicable:
-        out["coverage"]["headline"] = "No findings in the assessed checks"
-        out["coverage"]["outcome"] = "no_findings_in_assessed_checks"
-    else:
-        out["coverage"]["headline"] = "No supported checks applied"
-        out["coverage"]["outcome"] = "no_supported_checks_applied"
+    headline, outcome = summarize_audit_coverage(checks, findings)
+    out["coverage"]["headline"] = headline
+    out["coverage"]["outcome"] = outcome
     return out
 

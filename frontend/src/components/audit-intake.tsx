@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { Capabilities } from "@/lib/auth";
 import { safeRandomUUID } from "@/lib/reports";
+import type { WorkspaceProject } from "@/lib/projects";
 
 type RepoOption = {
   id: number;
@@ -19,7 +20,15 @@ export function AuditIntake({
   hasGitHub: boolean;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialProjectParam = searchParams.get("project") || "";
   const [sourceMode, setSourceMode] = useState<"archive" | "github">("archive");
+  const [projects, setProjects] = useState<WorkspaceProject[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState(
+    /^prj-[a-zA-Z0-9-]{4,64}$/.test(initialProjectParam)
+      ? initialProjectParam
+      : "",
+  );
   const [archiveProject, setArchiveProject] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [osvConsent, setOsvConsent] = useState(false);
@@ -39,6 +48,32 @@ export function AuditIntake({
   const enabled = capabilities.features.application_audit;
 
   useEffect(() => {
+    let active = true;
+    fetch("/api/workspace/projects", { cache: "no-store" })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        if (!active || !res.ok) return;
+        const list = Array.isArray(body.items) ? (body.items as WorkspaceProject[]) : [];
+        setProjects(list);
+        if (initialProjectParam) {
+          const matched = list.find((p) => p.project_id === initialProjectParam);
+          if (matched) {
+            setSelectedProjectId(matched.project_id);
+            if (matched.source_kind === "github_repository" && matched.repository_id) {
+              setSourceMode("github");
+              setSelectedRepo(String(matched.repository_id));
+              if (matched.default_ref) setGitRef(matched.default_ref);
+            }
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [initialProjectParam]);
+
+  useEffect(() => {
     if (!enabled) return;
     let active = true;
     fetch("/api/repositories", { cache: "no-store" })
@@ -51,7 +86,7 @@ export function AuditIntake({
           setInstallUrl(body.install || null);
           const list = Array.isArray(body.repositories) ? body.repositories : [];
           setRepos(list);
-          if (list.length > 0) {
+          if (list.length > 0 && !selectedRepo) {
             setSelectedRepo(String(list[0].id));
             setGitRef(list[0].default_branch || "main");
           }
@@ -63,7 +98,7 @@ export function AuditIntake({
     return () => {
       active = false;
     };
-  }, [enabled]);
+  }, [enabled, selectedRepo]);
 
   function resetKey() {
     submissionKeyRef.current = "";
@@ -92,7 +127,9 @@ export function AuditIntake({
       try {
         const form = new FormData();
         form.set("source", file, file.name);
-        if (archiveProject.trim()) {
+        if (selectedProjectId) {
+          form.set("project_id", selectedProjectId);
+        } else if (archiveProject.trim()) {
           form.set("archive_project", archiveProject.trim());
         }
         form.set("rule_profile", "v1");
@@ -135,6 +172,7 @@ export function AuditIntake({
           repo: repoId,
           ref: gitRef.trim(),
           osv_consent: osvConsent,
+          project_id: selectedProjectId || undefined,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -154,21 +192,23 @@ export function AuditIntake({
   return (
     <div className="submission-layout">
       <section className="content-panel workspace-entry">
-        <h1>Audit an application</h1>
+        <h1>Audit a repository</h1>
         <p>
-          Analyze a supplied source snapshot strictly as untrusted data inside
-          an isolated non-root scanner with outbound networking disabled.
+          Analyze an uploaded source archive or pinned GitHub commit strictly as
+          untrusted data inside an isolated non-root scanner with outbound
+          networking disabled.
         </p>
 
         {!enabled && (
-          <div className="inline-alert" role="status">
-            <strong>Application audit execution is gated</strong>
+          <div className="inline-warning" role="status">
+            <strong>Static audit scanner is not active on this server</strong>
             <p>
-              The isolated static scanner pipeline is not yet enabled on this
-              server (<code>local_scanner: {capabilities.dependencies.local_scanner}</code>
-              , <code>cloud_isolation: {capabilities.dependencies.cloud_isolation}</code>
-              ). You can still{" "}
-              <Link href="/workspace/verifications/new">verify a report claim</Link>{" "}
+              Server capability check reported{" "}
+              <code>local_scanner: {capabilities.dependencies.local_scanner}</code>
+              {" "}and{" "}
+              <code>cloud_isolation: {capabilities.dependencies.cloud_isolation}</code>.
+              You can still{" "}
+              <Link href="/workspace/verifications/new">verify a finding</Link>{" "}
               or{" "}
               <Link href="/examples">inspect recorded examples</Link>.
             </p>
@@ -205,20 +245,47 @@ export function AuditIntake({
 
             {sourceMode === "archive" ? (
               <>
-                <label>
-                  <span>Project label (optional, pairs revisions for diffing)</span>
-                  <input
-                    type="text"
-                    placeholder="e.g. billing-api"
-                    value={archiveProject}
-                    maxLength={120}
-                    onChange={(event) => {
-                      resetKey();
-                      setArchiveProject(event.target.value);
-                    }}
-                    disabled={!enabled || submitting}
-                  />
-                </label>
+                {projects.length > 0 && (
+                  <label>
+                    <span>Persistent project (optional, links revision history)</span>
+                    <select
+                      value={selectedProjectId}
+                      onChange={(event) => {
+                        resetKey();
+                        setSelectedProjectId(event.target.value);
+                      }}
+                      disabled={!enabled || submitting}
+                    >
+                      <option value="">Create from project label or one-off snapshot</option>
+                      {projects.map((p) => (
+                        <option key={p.project_id} value={p.project_id}>
+                          {p.name} ({p.project_key})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {!selectedProjectId && (
+                  <label>
+                    <span>New project label (optional, enables revision comparison)</span>
+                    <input
+                      type="text"
+                      placeholder="e.g. billing-api"
+                      value={archiveProject}
+                      maxLength={120}
+                      onChange={(event) => {
+                        resetKey();
+                        setArchiveProject(event.target.value);
+                      }}
+                      disabled={!enabled || submitting}
+                    />
+                    <span className="field-hint">
+                      Leaving both project fields blank runs an isolated snapshot
+                      that will not be paired with unrelated archives during
+                      revision comparison.
+                    </span>
+                  </label>
+                )}
                 <div className="file-drop">
                   <label htmlFor="audit-archive">
                     Source tar archive (10 MiB compressed limit, 250 MiB
@@ -340,7 +407,7 @@ export function AuditIntake({
               className="subtle-button"
               href="/workspace/verifications/new"
             >
-              Verify a report instead
+              Verify a finding instead
             </Link>
           </div>
         </form>

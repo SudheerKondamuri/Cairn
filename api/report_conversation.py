@@ -76,6 +76,9 @@ def report_facts(
                 + "."
             ),
         }
+        why_parts: list[str] = []
+        rem_parts: list[str] = []
+        selected_item: dict | None = None
         for item in findings[:12]:
             if not isinstance(item, dict):
                 continue
@@ -83,17 +86,46 @@ def report_facts(
             path = _safe_str(item.get("path"), 180)
             line = item.get("line_start")
             loc = f"{path}:{line}" if line else path
+            obs = _safe_str(item.get("observation"), 240)
+            rem = _safe_str(item.get("remediation"), 240)
             fact_txt = (
                 f"[{item.get('rule_id')}] {item.get('title')} at {loc}. "
-                f"{item.get('observation', '')} Remediation: {item.get('remediation', '')}"
+                f"{obs} Remediation: {rem}"
             ).strip()
             facts[f"finding-{fid}"] = fact_txt
+            if len(why_parts) < 3:
+                why_parts.append(f"[{item.get('rule_id')}] at {loc}: {obs or item.get('title')}")
+            if rem and len(rem_parts) < 3:
+                rem_parts.append(f"{loc} ({item.get('rule_id')}): {rem}")
             if selected_finding_id and fid == selected_finding_id:
+                selected_item = item
                 facts["selected-finding"] = f"Selected finding {fid}: {fact_txt}"
             for ev_id in (item.get("evidence_ids") or [])[:2]:
                 facts[str(ev_id)] = (
-                    f"Evidence {ev_id} for {item.get('rule_id')} at {loc}: {item.get('observation', '')}"
+                    f"Evidence {ev_id} for {item.get('rule_id')} at {loc}: {obs}"
                 )
+        if selected_item is not None:
+            s_path = _safe_str(selected_item.get("path"), 180)
+            s_line = selected_item.get("line_start")
+            s_loc = f"{s_path}:{s_line}" if s_line else s_path
+            facts["why"] = (
+                f"Flagged by {selected_item.get('rule_id')} at {s_loc}: "
+                f"{_safe_str(selected_item.get('observation'), 260) or selected_item.get('title')}"
+            ).strip()
+            if _safe_str(selected_item.get("remediation"), 260):
+                facts["remediation"] = (
+                    f"Recommended change for {s_loc} ({selected_item.get('rule_id')}): "
+                    f"{_safe_str(selected_item.get('remediation'), 260)}"
+                )
+        elif why_parts:
+            facts["why"] = "Flagged observations: " + " | ".join(why_parts)
+            if rem_parts:
+                facts["remediation"] = "Recommended changes: " + " | ".join(rem_parts)
+        else:
+            facts["why"] = facts["verdict"]
+            facts["remediation"] = (
+                "No findings were emitted in completed checks; review Coverage & gaps for skipped, partial, or failed rules before release."
+            )
         if comparison and isinstance(comparison, dict):
             comp_meta = comparison.get("compatibility") or {}
             counts = comparison.get("counts") or {}
@@ -339,13 +371,13 @@ def answer_question(
             ("coverage", ("coverage", "checks", "requests", "test")),
             ("route", ("route", "endpoint", "path", "param", "parameter")),
             ("runtime", ("runtime", "port", "python", "node", "go")),
-            ("why", ("why", "reason", "explain", "inconclusive", "verdict")),
-            ("remediation", ("remediat", "fix", "next", "mitigat")),
+            ("why", ("why", "reason", "explain", "inconclusive", "verdict", "flagged", "flag", "cause", "issue", "observed")),
+            ("remediation", ("remediat", "fix", "next", "mitigat", "change", "should i", "resolve", "patch", "recommend")),
             ("dependencies", ("dependen", "install", "package")),
             ("excerpts", ("excerpt", "line", "inspect", "code")),
             ("files", ("file", "manifest", "upload")),
-            ("scope", ("secure", "limitation", "safe")),
-            ("selected-finding", ("selected", "this finding", "line", "which file", "where", "fix", "file")),
+            ("scope", ("secure", "limitation", "safe", "unassessed", "gap")),
+            ("selected-finding", ("selected", "this finding", "line", "which file", "where", "fix", "file", "why", "flagged", "change", "remediat")),
             ("comparison-summary", ("change", "compar", "diff", "baseline", "new", "previous", "resolved", "regression")),
             ("comparison-new", ("new", "added", "introduced", "change", "compar")),
             ("comparison-no_longer_observed", ("fix", "resolved", "gone", "removed", "no longer", "change", "compar")),
@@ -354,7 +386,14 @@ def answer_question(
         )
         lowered = question.lower()
         keys = [key for key, terms in topics if key in facts and any(t in lowered for t in terms)]
-        if ("which file" in lowered or "where" in lowered or "finding" in lowered) and "selected-finding" not in keys:
+        if (
+            "which file" in lowered
+            or "where" in lowered
+            or "finding" in lowered
+            or "flagged" in lowered
+            or "why" in lowered
+            or "change" in lowered
+        ) and "selected-finding" not in keys:
             keys += [k for k in facts if k.startswith("finding-")][:3]
         if "coverage" in keys and "checks" in lowered:
             keys += [key for key in facts if key.startswith("check-")][:3]

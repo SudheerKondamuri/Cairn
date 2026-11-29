@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { published, publishedAudits, verdictLabel } from "@/lib/reports";
+import { summarizeAuditPresentation } from "@/lib/audit-coverage";
 export function Catalog() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -110,31 +111,46 @@ export function Catalog() {
             Read-only static analysis output from the isolated scanner. Secrets and tokens are redacted.
           </p>
           <div className="case-list">
-            {publishedAudits.map((item) => (
-              <Link
-                className="case-row"
-                href={`/examples/${item.slug}`}
-                key={item.slug}
-              >
-                <div className="case-row-icon">
-                  A<span>{item.version}</span>
-                </div>
-                <div className="case-row-main">
-                  <h3>{item.title}</h3>
-                  <p>{item.description}</p>
-                  <span>
-                    {item.audit.inventory.languages.join(", ")} · Application audit ·{" "}
-                    {item.audit.coverage.headline}
-                  </span>
-                </div>
-                <div className="case-row-end">
-                  <span className="status-badge completed">
-                    {verdictLabel(item.audit.coverage.outcome)}
-                  </span>
-                  <ArrowUpRight size={22} />
-                </div>
-              </Link>
-            ))}
+            {publishedAudits.map((item) => {
+              const summary = summarizeAuditPresentation({
+                checks: item.audit.checks,
+                findingsCount: item.audit.findings.length,
+                coverage: item.audit.coverage,
+              });
+              const badgeClass =
+                summary.badgeTone === "alert"
+                  ? "alert"
+                  : summary.badgeTone === "warn"
+                    ? "warn"
+                    : summary.badgeTone === "verified"
+                      ? "clean"
+                      : "neutral";
+              return (
+                <Link
+                  className="case-row"
+                  href={`/examples/${item.slug}`}
+                  key={item.slug}
+                >
+                  <div className="case-row-icon">
+                    A<span>{item.version}</span>
+                  </div>
+                  <div className="case-row-main">
+                    <h3>{item.title}</h3>
+                    <p>{item.description}</p>
+                    <span>
+                      {item.audit.inventory.languages.join(", ")} · Historical recorded evidence ·{" "}
+                      {summary.headline}
+                    </span>
+                  </div>
+                  <div className="case-row-end">
+                    <span className={`status-badge ${badgeClass}`}>
+                      {summary.badgeLabel}
+                    </span>
+                    <ArrowUpRight size={22} aria-hidden="true" />
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </section>
       )}

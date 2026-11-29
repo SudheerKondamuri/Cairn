@@ -14,6 +14,8 @@ from pathlib import Path
 
 import psycopg
 
+import re
+
 from core.comparison import compare_audits
 from core.redaction import redact_structure
 from core.result_dispatch import UnsupportedReportSchemaError, normalize_result
@@ -24,6 +26,13 @@ VALID_JOB_KINDS = frozenset(
     {"legacy_verification", "revision_review", "application_audit", "claim_review"}
 )
 VALID_STAGES = frozenset({"validating", "analyzing", "publishing"})
+VALID_PROJECT_SOURCES = frozenset({"archive", "github_repository", "mixed"})
+
+
+def _project_slug(name: str, seed: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")[:48] or "project"
+    suffix = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:6]
+    return f"{base}-{suffix}"
 
 _SCRYPT_N = 16384
 _SCRYPT_R = 8
@@ -336,6 +345,7 @@ class WorkspaceStore:
         source_digest=None,
         source_digest_version=None,
         source_revision=None,
+        project_id=None,
         initial_event="Accepted and queued.",
     ):
         if job_kind not in VALID_JOB_KINDS:
@@ -350,8 +360,9 @@ class WorkspaceStore:
                 db.execute(
                     """INSERT INTO cairn_web_jobs(
                            investigation_id, account_id, report, manifest, source_path,
-                           job_kind, workflow, request_id, archive_sha256, source_digest, source_digest_version
-                       ) VALUES (%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s)""",
+                           job_kind, workflow, request_id, archive_sha256, source_digest, source_digest_version,
+                           project_id
+                       ) VALUES (%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (
                         job_id,
                         account,
@@ -364,6 +375,7 @@ class WorkspaceStore:
                         archive_sha256,
                         source_digest,
                         source_digest_version,
+                        project_id,
                     ),
                 )
                 if source_revision:
@@ -371,15 +383,16 @@ class WorkspaceStore:
                     db.execute(
                         """INSERT INTO cairn_source_revisions(
                                source_revision_id, investigation_id, account_id, source_kind,
-                               project_key, repository_id, display_name, submitted_ref, resolved_sha,
+                               project_key, project_id, repository_id, display_name, submitted_ref, resolved_sha,
                                content_digest, digest_version, archive_sha256, adapter_version
-                           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (
                             rev_id,
                             job_id,
                             account,
                             source_revision["source_kind"],
                             source_revision["project_key"],
+                            project_id or source_revision.get("project_id"),
                             source_revision.get("repository_id"),
                             source_revision["display_name"],
                             source_revision.get("submitted_ref"),
@@ -389,6 +402,11 @@ class WorkspaceStore:
                             source_revision.get("archive_sha256"),
                             source_revision.get("adapter_version", "1"),
                         ),
+                    )
+                if project_id:
+                    db.execute(
+                        "UPDATE cairn_projects SET updated_at=now() WHERE project_id=%s AND owner_account_id=%s",
+                        (project_id, account),
                     )
                 event_msg = (
                     "Accepted and queued for an isolated Celesto investigation."
@@ -471,7 +489,7 @@ class WorkspaceStore:
                 db.execute(
                     """SELECT investigation_id,status,job_kind,workflow,stage_name,request_id,
                               report,manifest,result,result_kind,result_schema_version,error,
-                              source_digest,source_digest_version,archive_sha256,
+                              source_digest,source_digest_version,archive_sha256,project_id,
                               created_at,updated_at,cancel_requested,expires_at,
                               share_hash IS NOT NULL AS shared
                        FROM cairn_web_jobs
@@ -1059,32 +1077,302 @@ class WorkspaceStore:
             )
             return True, updated
 
+    def list_projects(self, account, *, include_archived=False):
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT p.project_id, p.owner_account_id, p.organization_id, p.slug, p.project_key,
+                          p.name, p.description, p.source_kind, p.repository_id, p.repository_full_name,
+                          p.default_ref, p.settings, p.archived_at, p.created_at, p.updated_at,
+                          count(j.investigation_id) FILTER (
+                              WHERE j.job_kind='application_audit' AND NOT j.deleted AND j.expires_at>now()
+                          ) AS audit_count,
+                          max(j.created_at) FILTER (
+                              WHERE j.job_kind='application_audit' AND NOT j.deleted AND j.expires_at>now()
+                          ) AS last_audit_at,
+                          latest.investigation_id AS latest_audit_id,
+                          latest.status AS latest_audit_status,
+                          latest.verdict AS latest_audit_outcome,
+                          latest.findings_count AS latest_findings_count
+                   FROM cairn_projects p
+                   LEFT JOIN cairn_web_jobs j
+                     ON j.account_id = p.owner_account_id
+                    AND (j.project_id = p.project_id OR (j.project_id IS NULL AND COALESCE(j.result->'source'->>'project_key', j.manifest->>'project_key', '') = p.project_key))
+                   LEFT JOIN LATERAL (
+                       SELECT lj.investigation_id, lj.status,
+                              COALESCE(lj.result->'coverage'->>'outcome', lj.result->>'verdict') AS verdict,
+                              COALESCE(jsonb_array_length(lj.result->'findings'), 0) AS findings_count
+                       FROM cairn_web_jobs lj
+                       WHERE lj.account_id = p.owner_account_id
+                         AND lj.job_kind = 'application_audit'
+                         AND NOT lj.deleted AND lj.expires_at > now()
+                         AND (lj.project_id = p.project_id OR (lj.project_id IS NULL AND COALESCE(lj.result->'source'->>'project_key', lj.manifest->>'project_key', '') = p.project_key))
+                       ORDER BY lj.created_at DESC, lj.investigation_id DESC
+                       LIMIT 1
+                   ) latest ON TRUE
+                   WHERE p.owner_account_id = %s
+                     AND (%s OR p.archived_at IS NULL)
+                   GROUP BY p.project_id, latest.investigation_id, latest.status, latest.verdict, latest.findings_count
+                   ORDER BY COALESCE(max(j.created_at), p.updated_at) DESC, p.created_at DESC
+                   LIMIT 100""",
+                (account, bool(include_archived)),
+            )
+            return [dict(zip([c.name for c in rows.description], r)) for r in rows.fetchall()]
+
+    def create_project(
+        self,
+        account,
+        *,
+        name,
+        description="",
+        source_kind="archive",
+        repository_full_name=None,
+        repository_id=None,
+        default_ref=None,
+        project_key=None,
+        settings=None,
+    ):
+        clean_name = str(name or "").strip()[:120]
+        if not clean_name:
+            raise ValueError("Project name is required.")
+        clean_desc = str(description or "").strip()[:500]
+        clean_source = source_kind if source_kind in VALID_PROJECT_SOURCES else "archive"
+        clean_repo = str(repository_full_name or "").strip()[:200] or None
+        clean_ref = str(default_ref or "").strip()[:200] or None
+        clean_settings = settings if isinstance(settings, dict) else {}
+        project_id = "prj-" + secrets.token_hex(12)
+        resolved_key = str(project_key or "").strip()[:200]
+        if not resolved_key:
+            if repository_id:
+                resolved_key = f"gh:{repository_id}"
+            elif clean_repo:
+                resolved_key = f"gh_name:{clean_repo}"
+            else:
+                slug_base = re.sub(r"[^A-Za-z0-9._-]+", "-", clean_name).strip("-")[:80] or project_id
+                resolved_key = f"arc:{slug_base}"
+        slug = _project_slug(clean_name, f"{account}:{resolved_key}:{project_id}")
+        with self.connect() as db:
+            existing = record(
+                db.execute(
+                    """SELECT project_id, owner_account_id, organization_id, slug, project_key,
+                              name, description, source_kind, repository_id, repository_full_name,
+                              default_ref, settings, archived_at, created_at, updated_at
+                       FROM cairn_projects
+                       WHERE owner_account_id=%s AND project_key=%s""",
+                    (account, resolved_key),
+                )
+            )
+            if existing:
+                return existing, False
+            row = record(
+                db.execute(
+                    """INSERT INTO cairn_projects(
+                           project_id, owner_account_id, slug, project_key, name, description,
+                           source_kind, repository_id, repository_full_name, default_ref, settings
+                       ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
+                       RETURNING project_id, owner_account_id, organization_id, slug, project_key,
+                                 name, description, source_kind, repository_id, repository_full_name,
+                                 default_ref, settings, archived_at, created_at, updated_at""",
+                    (
+                        project_id,
+                        account,
+                        slug,
+                        resolved_key,
+                        clean_name,
+                        clean_desc,
+                        clean_source,
+                        repository_id,
+                        clean_repo,
+                        clean_ref,
+                        json.dumps(clean_settings),
+                    ),
+                )
+            )
+            return row, True
+
+    def ensure_project(
+        self,
+        account,
+        *,
+        project_key,
+        name,
+        source_kind="archive",
+        repository_id=None,
+        repository_full_name=None,
+        default_ref=None,
+    ):
+        clean_key = str(project_key or "").strip()
+        if not clean_key or clean_key == "arc:default" or clean_key.startswith("arc_unscoped:"):
+            return None
+        clean_name = str(name or clean_key).strip()[:120]
+        clean_source = source_kind if source_kind in VALID_PROJECT_SOURCES else "archive"
+        project_id = "prj-" + hashlib.sha256(f"{account}:{clean_key}".encode("utf-8")).hexdigest()[:16]
+        slug = _project_slug(clean_name, f"{account}:{clean_key}")
+        with self.connect() as db:
+            row = record(
+                db.execute(
+                    """INSERT INTO cairn_projects(
+                           project_id, owner_account_id, slug, project_key, name,
+                           source_kind, repository_id, repository_full_name, default_ref
+                       ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT (owner_account_id, project_key) DO UPDATE
+                       SET updated_at = now(),
+                           repository_id = COALESCE(cairn_projects.repository_id, EXCLUDED.repository_id),
+                           repository_full_name = COALESCE(cairn_projects.repository_full_name, EXCLUDED.repository_full_name),
+                           default_ref = COALESCE(EXCLUDED.default_ref, cairn_projects.default_ref)
+                       RETURNING project_id, owner_account_id, organization_id, slug, project_key,
+                                 name, description, source_kind, repository_id, repository_full_name,
+                                 default_ref, settings, archived_at, created_at, updated_at""",
+                    (
+                        project_id,
+                        account,
+                        slug,
+                        clean_key,
+                        clean_name,
+                        clean_source,
+                        repository_id,
+                        repository_full_name,
+                        default_ref,
+                    ),
+                )
+            )
+            return row
+
+    def get_project(self, account, project_id):
+        with self.connect() as db:
+            proj = record(
+                db.execute(
+                    """SELECT project_id, owner_account_id, organization_id, slug, project_key,
+                              name, description, source_kind, repository_id, repository_full_name,
+                              default_ref, settings, archived_at, created_at, updated_at
+                       FROM cairn_projects
+                       WHERE owner_account_id=%s AND project_id=%s""",
+                    (account, project_id),
+                )
+            )
+            if not proj:
+                return None
+            revs = db.execute(
+                """SELECT j.investigation_id, j.status, j.job_kind, j.workflow,
+                          COALESCE(j.result->'coverage'->>'outcome', j.result->>'verdict') AS outcome,
+                          COALESCE(j.result->'coverage'->>'headline', '') AS headline,
+                          COALESCE(j.result->'source'->>'display_name', j.manifest->>'display_name', j.investigation_id) AS display_name,
+                          COALESCE(j.result->'source'->>'resolved_sha', j.manifest->>'resolved_sha', '') AS resolved_sha,
+                          COALESCE(j.result->'source'->>'submitted_ref', j.manifest->>'submitted_ref', '') AS submitted_ref,
+                          j.source_digest,
+                          COALESCE(jsonb_array_length(j.result->'findings'), 0) AS findings_count,
+                          j.created_at, j.updated_at
+                   FROM cairn_web_jobs j
+                   WHERE j.account_id=%s AND j.job_kind='application_audit'
+                     AND NOT j.deleted AND j.expires_at>now()
+                     AND (j.project_id=%s OR (j.project_id IS NULL AND COALESCE(j.result->'source'->>'project_key', j.manifest->>'project_key', '')=%s))
+                   ORDER BY j.created_at DESC, j.investigation_id DESC
+                   LIMIT 50""",
+                (account, project_id, proj["project_key"]),
+            )
+            proj["audits"] = [dict(zip([c.name for c in revs.description], r)) for r in revs.fetchall()]
+            return proj
+
+    def update_project(
+        self,
+        account,
+        project_id,
+        *,
+        name=None,
+        description=None,
+        default_ref=None,
+        settings=None,
+        archived=None,
+    ):
+        with self.connect() as db:
+            current = record(
+                db.execute(
+                    """SELECT project_id, name, description, default_ref, settings, archived_at
+                       FROM cairn_projects
+                       WHERE owner_account_id=%s AND project_id=%s FOR UPDATE""",
+                    (account, project_id),
+                )
+            )
+            if not current:
+                raise AdmissionDenied("not_found")
+            next_name = current["name"]
+            if name is not None:
+                cleaned = str(name).strip()[:120]
+                if not cleaned:
+                    raise ValueError("Project name cannot be empty.")
+                next_name = cleaned
+            next_desc = current["description"] if description is None else str(description).strip()[:500]
+            next_ref = current["default_ref"] if default_ref is None else (str(default_ref).strip()[:200] or None)
+            next_settings = current["settings"] if settings is None else (settings if isinstance(settings, dict) else current["settings"])
+            if archived is True:
+                archived_sql = "COALESCE(archived_at, now())"
+            elif archived is False:
+                archived_sql = "NULL"
+            else:
+                archived_sql = "archived_at"
+            updated = record(
+                db.execute(
+                    f"""UPDATE cairn_projects
+                        SET name=%s, description=%s, default_ref=%s, settings=%s::jsonb,
+                            archived_at={archived_sql}, updated_at=now()
+                        WHERE owner_account_id=%s AND project_id=%s
+                        RETURNING project_id, owner_account_id, organization_id, slug, project_key,
+                                  name, description, source_kind, repository_id, repository_full_name,
+                                  default_ref, settings, archived_at, created_at, updated_at""",
+                    (next_name, next_desc, next_ref, json.dumps(next_settings), account, project_id),
+                )
+            )
+            return updated
+
     def list_comparable_audits(self, account, job_id):
         with self.connect() as db:
             current = db.execute(
-                """SELECT COALESCE(result->'source'->>'project_key', manifest->>'project_key', '') AS pk
+                """SELECT project_id,
+                          COALESCE(result->'source'->>'project_key', manifest->>'project_key', '') AS pk,
+                          created_at
                    FROM cairn_web_jobs
                    WHERE account_id=%s AND investigation_id=%s AND job_kind='application_audit'
                      AND NOT deleted AND expires_at>now()""",
                 (account, job_id),
             ).fetchone()
-            if not current or not current[0]:
+            if not current:
                 return []
-            rows = db.execute(
-                """SELECT investigation_id,
-                          COALESCE(result->'source'->>'display_name', manifest->>'display_name', investigation_id) AS display_name,
-                          COALESCE(result->'source'->>'resolved_sha', '') AS resolved_sha,
-                          source_digest,
-                          created_at,
-                          COALESCE(jsonb_array_length(result->'findings'), 0) AS findings_count
-                   FROM cairn_web_jobs
-                   WHERE account_id=%s AND investigation_id<>%s
-                     AND job_kind='application_audit' AND status='completed'
-                     AND result IS NOT NULL AND NOT deleted AND expires_at>now()
-                     AND COALESCE(result->'source'->>'project_key', manifest->>'project_key', '') = %s
-                   ORDER BY created_at DESC LIMIT 20""",
-                (account, job_id, current[0]),
-            )
+            cur_project_id, cur_pk, cur_created = current
+            if not cur_project_id and (not cur_pk or cur_pk == "arc:default" or cur_pk.startswith("arc_unscoped:")):
+                return []
+            if cur_project_id:
+                rows = db.execute(
+                    """SELECT investigation_id,
+                              COALESCE(result->'source'->>'display_name', manifest->>'display_name', investigation_id) AS display_name,
+                              COALESCE(result->'source'->>'resolved_sha', '') AS resolved_sha,
+                              source_digest,
+                              created_at,
+                              COALESCE(jsonb_array_length(result->'findings'), 0) AS findings_count
+                       FROM cairn_web_jobs
+                       WHERE account_id=%s AND investigation_id<>%s
+                         AND job_kind='application_audit' AND status='completed'
+                         AND result IS NOT NULL AND NOT deleted AND expires_at>now()
+                         AND (project_id=%s OR (project_id IS NULL AND COALESCE(result->'source'->>'project_key', manifest->>'project_key', '')=%s))
+                         AND (created_at, investigation_id) < (%s, %s)
+                       ORDER BY created_at DESC, investigation_id DESC LIMIT 20""",
+                    (account, job_id, cur_project_id, cur_pk, cur_created, job_id),
+                )
+            else:
+                rows = db.execute(
+                    """SELECT investigation_id,
+                              COALESCE(result->'source'->>'display_name', manifest->>'display_name', investigation_id) AS display_name,
+                              COALESCE(result->'source'->>'resolved_sha', '') AS resolved_sha,
+                              source_digest,
+                              created_at,
+                              COALESCE(jsonb_array_length(result->'findings'), 0) AS findings_count
+                       FROM cairn_web_jobs
+                       WHERE account_id=%s AND investigation_id<>%s
+                         AND job_kind='application_audit' AND status='completed'
+                         AND result IS NOT NULL AND NOT deleted AND expires_at>now()
+                         AND COALESCE(result->'source'->>'project_key', manifest->>'project_key', '') = %s
+                         AND (created_at, investigation_id) < (%s, %s)
+                       ORDER BY created_at DESC, investigation_id DESC LIMIT 20""",
+                    (account, job_id, cur_pk, cur_created, job_id),
+                )
             return [dict(zip([c.name for c in rows.description], r)) for r in rows.fetchall()]
 
     def compare_audits(self, account, candidate_id, baseline_id):
@@ -1230,10 +1518,21 @@ class WorkspaceStore:
                 (account,),
             )
             advisory_cache = [dict(zip([c.name for c in cache_rows.description], r)) for r in cache_rows.fetchall()]
+            proj_rows = db.execute(
+                """SELECT project_id, slug, project_key, name, description, source_kind,
+                          repository_id, repository_full_name, default_ref, settings,
+                          archived_at, created_at, updated_at
+                   FROM cairn_projects
+                   WHERE owner_account_id=%s
+                   ORDER BY created_at DESC LIMIT 100""",
+                (account,),
+            )
+            projects = [dict(zip([c.name for c in proj_rows.description], r)) for r in proj_rows.fetchall()]
             return {
                 "export_version": 1,
                 "exported_at": datetime.now(timezone.utc).isoformat(),
                 "account": {**acct, "identities": identities},
+                "projects": projects,
                 "sessions": sessions,
                 "investigations": investigations,
                 "advisory_cache_entries": advisory_cache,
@@ -1272,7 +1571,7 @@ class WorkspaceStore:
             db.execute(
                 """UPDATE cairn_web_jobs
                    SET deleted=TRUE, share_hash=NULL, report='', manifest='{}', result=NULL, error=NULL,
-                       source_path='', cancel_requested=TRUE, lease_token=NULL, lease_expires_at=NULL,
+                       source_path='', project_id=NULL, cancel_requested=TRUE, lease_token=NULL, lease_expires_at=NULL,
                        status = CASE WHEN status IN ('queued','running') THEN 'cancelled' ELSE status END,
                        updated_at=now()
                    WHERE account_id=%s""",
@@ -1282,6 +1581,7 @@ class WorkspaceStore:
             db.execute("DELETE FROM cairn_findings WHERE account_id=%s", (account,))
             db.execute("DELETE FROM cairn_comparisons WHERE account_id=%s", (account,))
             db.execute("DELETE FROM cairn_source_revisions WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_projects WHERE owner_account_id=%s", (account,))
             db.execute("DELETE FROM cairn_advisory_cache WHERE account_id=%s", (account,))
             db.execute("DELETE FROM cairn_allowance_requests WHERE account_id=%s", (account,))
             db.execute("DELETE FROM cairn_credentials WHERE account_id=%s", (account,))

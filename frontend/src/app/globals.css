@@ -61,17 +61,17 @@
 
 @layer base {
   :root {
-    --paper: #f6f7f3;
-    --hero-ground: #f6f7f3;
-    --ink: #252927;
-    --secondary: #626762;
-    --line: #dce0dc;
-    --accent: #d33926;
-    --accent-hover: #b92d1d;
-    --salmon: #fa6650;
-    --dark: #202622;
-    --dark-subtle: #aeb9ae;
-    --light-on-dark: #f4f6ef;
+    --paper: #f4f7f6;
+    --hero-ground: #e4eae9;
+    --ink: #101918;
+    --secondary: #465652;
+    --line: #cfd7d5;
+    --accent: #166e60;
+    --accent-hover: #12584d;
+    --salmon: #2b8c7c;
+    --dark: #102724;
+    --dark-subtle: #9cb3ad;
+    --light-on-dark: #f1f6f4;
     --display: "Schibsted Grotesk Variable", sans-serif;
     --body: "Manrope Variable", sans-serif;
     --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
@@ -81,7 +81,7 @@
     color-scheme: light;
   }
   body {
-    background: #f6f7f3;
+    background: var(--paper);
     color: var(--ink);
     font-family: var(--body);
     font-size: 15px;
@@ -89,36 +89,36 @@
     -webkit-font-smoothing: antialiased;
   }
   :root[data-theme="dark"]:has(.workspace) {
-    --paper: #181f1b;
-    --hero-ground: #1c2620;
-    --ink: #e8eee9;
-    --secondary: #b4c2b6;
-    --line: #44544a;
-    --dark: #121815;
+    --paper: #0f1615;
+    --hero-ground: #131d1b;
+    --ink: #e7efed;
+    --secondary: #9fb2ad;
+    --line: #293835;
+    --dark: #0a100f;
     color-scheme: dark;
   }
   html:has(.workspace),
   html:has(.workspace) body {
-    background-color: #f6f7f3;
+    background-color: #f4f7f6;
     overscroll-behavior-y: none;
   }
   :root[data-theme="dark"]:has(.workspace),
   :root[data-theme="dark"]:has(.workspace) body {
-    background-color: #181f1b !important;
-    color: #e8eee9;
+    background-color: #0f1615 !important;
+    color: #e7efed;
   }
   ::selection {
     background: var(--accent);
     color: #fff;
   }
   :focus-visible {
-    outline: 3px solid var(--accent);
-    outline-offset: 5px;
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
     border-radius: 3px;
   }
   .method-section :focus-visible,
   .evidence-shell :focus-visible {
-    outline-color: #ffb09d;
+    outline-color: #6bd4be;
   }
   a,
   button {
@@ -233,7 +233,7 @@
     display: flex;
     align-items: center;
     gap: 17px;
-    background: #202622;
+    background: #102724;
     color: #ffffff;
     font-size: 12px;
     font-weight: 650;
@@ -781,7 +781,7 @@
     min-height: 35px;
   }
   .report-link:hover {
-    color: #ffb09d;
+    color: #6bd4be;
   }
   .evidence-footer {
     display: flex;
@@ -816,7 +816,7 @@
     padding: 6px 0;
   }
   .evidence-footer button:hover {
-    color: #ffb09d;
+    color: #6bd4be;
   }
   .provenance {
     background: #202622;
@@ -1184,7 +1184,7 @@
     user-select: none;
   }
   .footer-wordmark > span {
-    color: #e8674b;
+    color: #6bd4be;
     padding-top: 0.065em;
     padding-right: 0.01em;
   }

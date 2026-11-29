@@ -62,6 +62,20 @@ function buildBreadcrumbs(
       { href: null, label: "Activity" },
     ];
   }
+  if (path === "/workspace/projects") {
+    return [
+      { href: "/workspace", label: "Workspace" },
+      { href: null, label: "Projects" },
+    ];
+  }
+  if (path.startsWith("/workspace/projects/")) {
+    const id = path.replace("/workspace/projects/", "");
+    return [
+      { href: "/workspace", label: "Workspace" },
+      { href: "/workspace/projects", label: "Projects" },
+      { href: null, label: id, mono: true },
+    ];
+  }
   if (path === "/workspace/settings") {
     return [
       { href: "/workspace", label: "Workspace" },
@@ -71,21 +85,21 @@ function buildBreadcrumbs(
   if (path === "/workspace/audits") {
     return [
       { href: "/workspace", label: "Workspace" },
-      { href: null, label: "Application audits" },
+      { href: null, label: "Audits" },
     ];
   }
   if (path === "/workspace/audits/new") {
     return [
       { href: "/workspace", label: "Workspace" },
-      { href: "/workspace/audits", label: "Application audits" },
-      { href: null, label: "New audit" },
+      { href: "/workspace/audits", label: "Audits" },
+      { href: null, label: "Audit a repository" },
     ];
   }
   if (path.startsWith("/workspace/audits/")) {
     const id = path.replace("/workspace/audits/", "");
     return [
       { href: "/workspace", label: "Workspace" },
-      { href: "/workspace/audits", label: "Application audits" },
+      { href: "/workspace/audits", label: "Audits" },
       { href: null, label: id, mono: true },
     ];
   }
@@ -99,7 +113,7 @@ function buildBreadcrumbs(
     return [
       { href: "/workspace", label: "Workspace" },
       { href: "/workspace/verifications", label: "Verifications" },
-      { href: null, label: "Verify a report" },
+      { href: null, label: "Verify a finding" },
     ];
   }
   if (path.startsWith("/workspace/verifications/")) {
@@ -225,6 +239,7 @@ export function WorkspaceShell({
   const navLinks = isOperator
     ? [
         { href: "/workspace", label: "Workspace" },
+        { href: "/workspace/projects", label: "Projects" },
         { href: "/workspace/audits", label: "Audits" },
         { href: "/workspace/verifications", label: "Verifications" },
         { href: "/workspace/activity", label: "Activity" },
@@ -460,6 +475,20 @@ export function WorkspaceShell({
               })}
               {isOperator && (
                 <>
+                  <Link
+                    href="/workspace/audits/new"
+                    aria-current={path === "/workspace/audits/new" ? "page" : undefined}
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    + Audit a repository
+                  </Link>
+                  <Link
+                    href="/workspace/verifications/new"
+                    aria-current={path === "/workspace/verifications/new" ? "page" : undefined}
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    + Verify a finding
+                  </Link>
                   <Link
                     href="/workspace/settings"
                     aria-current={path === "/workspace/settings" ? "page" : undefined}

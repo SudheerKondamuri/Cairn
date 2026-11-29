@@ -1450,6 +1450,46 @@ def _extract_pinned_dependencies(
     return pinned, skipped_deps
 
 
+def summarize_audit_coverage(
+    checks: list[dict[str, Any]],
+    findings: list[dict[str, Any]],
+) -> tuple[str, str]:
+    """Compute truthful coverage headline and outcome discriminator.
+
+    Distinguishes clean completion from partial coverage, failed checks, and
+    snapshots where no supported checks applied.
+    """
+    assessed_clean = [c for c in checks if c.get("status") == "assessed"]
+    partial_checks = [c for c in checks if c.get("status") == "partial"]
+    failed_checks = [c for c in checks if c.get("status") == "failed"]
+    applicable = assessed_clean + partial_checks
+    incomplete_count = len(partial_checks) + len(failed_checks)
+
+    if findings:
+        f_word = "finding" if len(findings) == 1 else "findings"
+        c_word = "check" if len(applicable) == 1 else "checks"
+        if incomplete_count > 0:
+            inc_word = "check" if incomplete_count == 1 else "checks"
+            return (
+                f"{len(findings)} {f_word} in {len(applicable)} assessed {c_word} ({incomplete_count} {inc_word} incomplete)",
+                "findings_present",
+            )
+        return (
+            f"{len(findings)} {f_word} in {len(applicable)} assessed {c_word}",
+            "findings_present",
+        )
+    if failed_checks and not assessed_clean and not partial_checks:
+        return "Audit checks failed to complete", "checks_failed"
+    if partial_checks or failed_checks:
+        return (
+            "No findings in completed checks (incomplete coverage)",
+            "no_findings_with_incomplete_coverage",
+        )
+    if assessed_clean:
+        return "No findings in the assessed checks", "no_findings_in_assessed_checks"
+    return "No supported checks applied", "no_supported_checks_applied"
+
+
 def analyze_source_tree(
     root: Path,
     *,
@@ -1544,18 +1584,7 @@ def analyze_source_tree(
         for idx, item in enumerate(findings, 1):
             item["id"] = f"f-{idx:02d}"
 
-    applicable = [c for c in checks if c["status"] in ("assessed", "partial")]
-    if findings:
-        f_word = "finding" if len(findings) == 1 else "findings"
-        c_word = "check" if len(applicable) == 1 else "checks"
-        coverage_headline = f"{len(findings)} {f_word} in {len(applicable)} assessed {c_word}"
-        outcome_status = "findings_present"
-    elif applicable:
-        coverage_headline = "No findings in the assessed checks"
-        outcome_status = "no_findings_in_assessed_checks"
-    else:
-        coverage_headline = "No supported checks applied"
-        outcome_status = "no_supported_checks_applied"
+    coverage_headline, outcome_status = summarize_audit_coverage(checks, findings)
 
     return {
         "schema_version": 1,
@@ -1569,6 +1598,7 @@ def analyze_source_tree(
         "source": {
             "kind": meta.get("kind", "archive"),
             "project_key": project_key,
+            **({"project_id": str(meta["project_id"])} if meta.get("project_id") else {}),
             "display_name": meta.get("display_name") or meta.get("repository") or "Uploaded source archive",
             "repository_id": meta.get("repository_id"),
             "repository": meta.get("repository"),
