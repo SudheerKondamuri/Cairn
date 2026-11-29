@@ -121,7 +121,7 @@ export function HeroSpecimen() {
           Revision digest <strong>{spec.specimenDigest}</strong> · Isolated run
         </span>
         <Link
-          href={`/investigations/${spec.specimenSlug}`}
+          href={`/examples/${spec.specimenSlug}`}
           className={s.specimenLink}
         >
           Open recorded report

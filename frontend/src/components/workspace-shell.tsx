@@ -55,75 +55,75 @@ function buildBreadcrumbs(
   path: string,
   isOperator: boolean,
 ): Array<{ href: string | null; label: string; mono?: boolean }> {
-  if (path === "/operator" || path === "/") return [];
-  if (path === "/operator/activity") {
+  if (path === "/workspace" || path === "/") return [];
+  if (path === "/workspace/activity") {
     return [
-      { href: "/operator", label: "Workspace" },
+      { href: "/workspace", label: "Workspace" },
       { href: null, label: "Activity" },
     ];
   }
-  if (path === "/operator/settings") {
+  if (path === "/workspace/settings") {
     return [
-      { href: "/operator", label: "Workspace" },
+      { href: "/workspace", label: "Workspace" },
       { href: null, label: "Settings" },
     ];
   }
-  if (path === "/operator/audits") {
+  if (path === "/workspace/audits") {
     return [
-      { href: "/operator", label: "Workspace" },
+      { href: "/workspace", label: "Workspace" },
       { href: null, label: "Application audits" },
     ];
   }
-  if (path === "/operator/audits/new") {
+  if (path === "/workspace/audits/new") {
     return [
-      { href: "/operator", label: "Workspace" },
-      { href: "/operator/audits", label: "Application audits" },
+      { href: "/workspace", label: "Workspace" },
+      { href: "/workspace/audits", label: "Application audits" },
       { href: null, label: "New audit" },
     ];
   }
-  if (path.startsWith("/operator/audits/")) {
-    const id = path.replace("/operator/audits/", "");
+  if (path.startsWith("/workspace/audits/")) {
+    const id = path.replace("/workspace/audits/", "");
     return [
-      { href: "/operator", label: "Workspace" },
-      { href: "/operator/audits", label: "Application audits" },
+      { href: "/workspace", label: "Workspace" },
+      { href: "/workspace/audits", label: "Application audits" },
       { href: null, label: id, mono: true },
     ];
   }
-  if (path === "/operator/investigations") {
+  if (path === "/workspace/verifications") {
     return [
-      { href: "/operator", label: "Workspace" },
+      { href: "/workspace", label: "Workspace" },
       { href: null, label: "Verifications" },
     ];
   }
-  if (path === "/operator/investigations/new") {
+  if (path === "/workspace/verifications/new") {
     return [
-      { href: "/operator", label: "Workspace" },
-      { href: "/operator/investigations", label: "Verifications" },
+      { href: "/workspace", label: "Workspace" },
+      { href: "/workspace/verifications", label: "Verifications" },
       { href: null, label: "Verify a report" },
     ];
   }
-  if (path.startsWith("/operator/investigations/")) {
-    const id = path.replace("/operator/investigations/", "");
+  if (path.startsWith("/workspace/verifications/")) {
+    const id = path.replace("/workspace/verifications/", "");
     return [
-      { href: "/operator", label: "Workspace" },
-      { href: "/operator/investigations", label: "Verifications" },
+      { href: "/workspace", label: "Workspace" },
+      { href: "/workspace/verifications", label: "Verifications" },
       { href: null, label: id, mono: true },
     ];
   }
-  if (path === "/operator/admin") {
+  if (path === "/workspace/admin") {
     return [
-      { href: "/operator", label: "Workspace" },
+      { href: "/workspace", label: "Workspace" },
       { href: null, label: "Administration" },
     ];
   }
-  if (path.startsWith("/investigations/")) {
-    const slug = path.replace("/investigations/", "");
+  if (path.startsWith("/examples/")) {
+    const slug = path.replace("/examples/", "");
     return [
-      { href: "/investigations", label: "Examples" },
+      { href: "/examples", label: "Examples" },
       { href: null, label: slug, mono: true },
     ];
   }
-  if (path === "/investigations") {
+  if (path === "/examples") {
     return [{ href: null, label: "Examples" }];
   }
   if (path === "/guide") {
@@ -132,13 +132,13 @@ function buildBreadcrumbs(
   if (path === "/privacy") {
     return [{ href: null, label: "Privacy & data handling" }];
   }
-  if (path === "/operator/sign-in") {
+  if (path === "/sign-in") {
     return [{ href: null, label: "Sign in" }];
   }
   if (path.startsWith("/shared/")) {
     return [{ href: null, label: "Shared report" }];
   }
-  return isOperator ? [{ href: "/operator", label: "Workspace" }] : [];
+  return isOperator ? [{ href: "/workspace", label: "Workspace" }] : [];
 }
 
 export function WorkspaceShell({
@@ -224,16 +224,16 @@ export function WorkspaceShell({
 
   const navLinks = isOperator
     ? [
-        { href: "/operator", label: "Workspace" },
-        { href: "/operator/audits", label: "Audits" },
-        { href: "/operator/investigations", label: "Verifications" },
-        { href: "/operator/activity", label: "Activity" },
-        { href: "/investigations", label: "Examples" },
+        { href: "/workspace", label: "Workspace" },
+        { href: "/workspace/audits", label: "Audits" },
+        { href: "/workspace/verifications", label: "Verifications" },
+        { href: "/workspace/activity", label: "Activity" },
+        { href: "/examples", label: "Examples" },
       ]
     : [
-        { href: "/investigations", label: "Examples" },
+        { href: "/examples", label: "Examples" },
         { href: "/guide", label: "Using Cairn" },
-        { href: "/operator", label: "Workspace" },
+        { href: "/workspace", label: "Workspace" },
       ];
 
   const accountBadge = account?.display_name
@@ -253,7 +253,7 @@ export function WorkspaceShell({
       if (!response.ok) throw new Error();
       setAccountOpen(false);
       setMobileOpen(false);
-      router.replace("/operator/sign-in");
+      router.replace("/sign-in");
       router.refresh();
     } catch {
       setSignOutError("Sign-out failed. Please try again.");
@@ -294,8 +294,8 @@ export function WorkspaceShell({
               >
                 {navLinks.map((item) => {
                   const active =
-                    item.href === "/operator"
-                      ? path === "/operator"
+                    item.href === "/workspace"
+                      ? path === "/workspace"
                       : path === item.href || path.startsWith(`${item.href}/`);
                   return (
                     <Link
@@ -314,7 +314,7 @@ export function WorkspaceShell({
               {isOperator ? (
                 <>
                   <Link
-                    href="/operator/audits/new"
+                    href="/workspace/audits/new"
                     className="header-quick-cta"
                   >
                     <Plus size={15} aria-hidden="true" />
@@ -352,7 +352,7 @@ export function WorkspaceShell({
                       <div className="account-menu-links">
                         <Link
                           className="account-menu-item"
-                          href="/operator/settings"
+                          href="/workspace/settings"
                           onClick={() => setAccountOpen(false)}
                         >
                           <SlidersHorizontal size={15} aria-hidden="true" />
@@ -367,7 +367,7 @@ export function WorkspaceShell({
                         </Link>
                         <Link
                           className="account-menu-item"
-                          href="/investigations"
+                          href="/examples"
                           onClick={() => setAccountOpen(false)}
                         >
                           Recorded examples
@@ -375,7 +375,7 @@ export function WorkspaceShell({
                         {isAdmin && (
                           <Link
                             className="account-menu-item"
-                            href="/operator/admin"
+                            href="/workspace/admin"
                             onClick={() => setAccountOpen(false)}
                           >
                             <Shield size={15} aria-hidden="true" />
@@ -407,9 +407,9 @@ export function WorkspaceShell({
               ) : (
                 <div className="workspace-public-actions">
                   <ThemeToggle />
-                  {path !== "/operator/sign-in" && (
+                  {path !== "/sign-in" && (
                     <Link
-                      href="/operator/sign-in"
+                      href="/sign-in"
                       className="subtle-button header-signin-link"
                     >
                       Sign in
@@ -444,8 +444,8 @@ export function WorkspaceShell({
             <nav aria-label="Mobile workspace navigation">
               {navLinks.map((item) => {
                 const active =
-                  item.href === "/operator"
-                    ? path === "/operator"
+                  item.href === "/workspace"
+                    ? path === "/workspace"
                     : path === item.href || path.startsWith(`${item.href}/`);
                 return (
                   <Link
@@ -461,8 +461,8 @@ export function WorkspaceShell({
               {isOperator && (
                 <>
                   <Link
-                    href="/operator/settings"
-                    aria-current={path === "/operator/settings" ? "page" : undefined}
+                    href="/workspace/settings"
+                    aria-current={path === "/workspace/settings" ? "page" : undefined}
                     onClick={() => setMobileOpen(false)}
                   >
                     Connections &amp; settings
@@ -472,8 +472,8 @@ export function WorkspaceShell({
                   </Link>
                   {isAdmin && (
                     <Link
-                      href="/operator/admin"
-                      aria-current={path === "/operator/admin" ? "page" : undefined}
+                      href="/workspace/admin"
+                      aria-current={path === "/workspace/admin" ? "page" : undefined}
                       onClick={() => setMobileOpen(false)}
                     >
                       Administration
@@ -500,9 +500,9 @@ export function WorkspaceShell({
                   </button>
                 ) : (
                   !isOperator &&
-                  path !== "/operator/sign-in" && (
+                  path !== "/sign-in" && (
                     <Link
-                      href="/operator/sign-in"
+                      href="/sign-in"
                       className="subtle-button"
                       onClick={() => setMobileOpen(false)}
                     >
@@ -550,7 +550,7 @@ export function WorkspaceShell({
           <div className="workspace-footer-inner">
             <span>Cairn workspace</span>
             <nav aria-label="Workspace footer">
-              <Link href="/investigations">Examples</Link>
+              <Link href="/examples">Examples</Link>
               <Link href="/guide">Guide</Link>
               <Link href="/privacy">Privacy</Link>
               <a

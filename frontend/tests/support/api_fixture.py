@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix="cairn-browser-test-") as tmpdir:
         },
         repository=Ledger(),
     )
-    store = app.extensions["web_store"]
+    store = app.extensions["workspace_store"]
     store.connect().close()
 
     def _audit_loop():

@@ -32,7 +32,7 @@ export function AuditReportView({
   onReload,
   readOnly = false,
   download,
-  back = "/operator",
+  back = "/workspace",
 }: {
   audit: ApplicationAudit;
   auditId: string;
@@ -145,7 +145,7 @@ export function AuditReportView({
     if (!selectedBaselineParam) return;
     let active = true;
     fetch(
-      `/api/operator/audits/${encodeURIComponent(auditId)}/compare?baseline=${encodeURIComponent(selectedBaselineParam)}`,
+      `/api/workspace/audits/${encodeURIComponent(auditId)}/compare?baseline=${encodeURIComponent(selectedBaselineParam)}`,
       { cache: "no-store" },
     )
       .then(async (res) => {
@@ -192,7 +192,7 @@ export function AuditReportView({
     setConflictFinding(null);
     try {
       const res = await fetch(
-        `/api/operator/audits/${encodeURIComponent(auditId)}/findings/${encodeURIComponent(findingId)}`,
+        `/api/workspace/audits/${encodeURIComponent(auditId)}/findings/${encodeURIComponent(findingId)}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -259,7 +259,7 @@ export function AuditReportView({
     <>
       <Link className="back-link" href={back}>
         <ArrowLeft size={15} aria-hidden="true" />
-        Back to workspace
+        {readOnly ? "Back to examples" : "Back to workspace"}
       </Link>
 
       <div className="report-hero">
@@ -653,7 +653,7 @@ export function AuditReportView({
                     <div className="entry-actions">
                       <Link
                         className="subtle-button"
-                        href={`/operator/investigations/new?fromAudit=${encodeURIComponent(auditId)}&finding=${encodeURIComponent(selectedFinding.id)}`}
+                        href={`/workspace/verifications/new?fromAudit=${encodeURIComponent(auditId)}&finding=${encodeURIComponent(selectedFinding.id)}`}
                       >
                         Review as a claim
                       </Link>
@@ -683,37 +683,6 @@ export function AuditReportView({
             </div>
           )}
 
-          <section className="content-panel" style={{ marginTop: "24px" }}>
-            <h2>Coverage &amp; gaps</h2>
-            <div className="table-scroll">
-              <table className="run-table">
-                <thead>
-                  <tr>
-                    <th>Rule</th>
-                    <th>Status</th>
-                    <th>Files examined</th>
-                    <th>Detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {audit.checks.map((chk) => (
-                    <tr key={chk.rule_id}>
-                      <td data-label="Rule">
-                        <code>{chk.rule_id}</code> (v{chk.rule_version})
-                      </td>
-                      <td data-label="Status">
-                        <span className={`status-badge ${chk.status === "assessed" ? "completed" : chk.status === "failed" ? "failed" : "neutral"}`}>
-                          {chk.status}
-                        </span>
-                      </td>
-                      <td data-label="Files">{chk.files_examined}</td>
-                      <td data-label="Detail">{chk.reason}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
         </section>
       )}
 
@@ -907,6 +876,34 @@ export function AuditReportView({
       {tab === "coverage" && (
         <section className="content-panel" aria-label="Coverage details and unassessed layers">
           <h2>Checks, parser status, and unassessed gaps</h2>
+          <div className="table-scroll">
+            <table className="run-table">
+              <thead>
+                <tr>
+                  <th>Rule</th>
+                  <th>Status</th>
+                  <th>Files examined</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {audit.checks.map((chk) => (
+                  <tr key={chk.rule_id}>
+                    <td data-label="Rule">
+                      <code>{chk.rule_id}</code> (v{chk.rule_version})
+                    </td>
+                    <td data-label="Status">
+                      <span className={`status-badge ${chk.status === "assessed" ? "completed" : chk.status === "failed" ? "failed" : "neutral"}`}>
+                        {chk.status}
+                      </span>
+                    </td>
+                    <td data-label="Files">{chk.files_examined}</td>
+                    <td data-label="Detail">{chk.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {audit.coverage.parser_failures.length > 0 && (
             <div className="inline-alert" role="status">
               <strong>Parser failures observed</strong>

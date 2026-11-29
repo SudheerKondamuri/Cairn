@@ -287,7 +287,7 @@ export function NewInvestigation({
         }
         form.set("report", report);
         form.set("manifest", JSON.stringify(manifest()));
-        response = await fetch("/api/operator/investigations", {
+        response = await fetch("/api/workspace/investigations", {
           method: "POST",
           headers: { "Idempotency-Key": submissionKey.current },
           body: form,
@@ -315,7 +315,7 @@ export function NewInvestigation({
           "The service returned an unexpected acknowledgment. Check the investigation list before submitting again.",
         );
       }
-      router.push(`/operator/investigations/${data.investigation_id}`);
+      router.push(`/workspace/verifications/${data.investigation_id}`);
     } catch (e) {
       if (e instanceof TypeError) setUncertain(true);
       setError(
@@ -328,7 +328,7 @@ export function NewInvestigation({
   }
   return (
     <>
-      <Link className="back-link" href="/operator">
+      <Link className="back-link" href="/workspace">
         <ArrowLeft size={15} />
         Investigations
       </Link>
@@ -586,7 +586,7 @@ export function NewInvestigation({
                     Do not submit again until you have checked whether the job
                     was accepted.
                   </p>
-                  <Link href="/operator">Check investigations</Link>
+                  <Link href="/workspace">Check investigations</Link>
                 </>
               )}
             </div>
@@ -632,7 +632,7 @@ export function NewInvestigation({
             <li>Positive findings need an independent marker recheck.</li>
             <li>A negative result is limited to tested conditions.</li>
           </ul>
-          <Link href="/investigations/northstar-vulnerable">
+          <Link href="/examples/northstar-vulnerable">
             See a completed investigation <ArrowRight size={15} />
           </Link>
         </aside>

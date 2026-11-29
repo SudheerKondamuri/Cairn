@@ -38,7 +38,7 @@ export function LandingHeader() {
           </Link>
         </nav>
 
-        <Link href="/operator" className={s.headerCta}>
+        <Link href="/workspace" className={s.headerCta}>
           Open workspace
         </Link>
       </div>

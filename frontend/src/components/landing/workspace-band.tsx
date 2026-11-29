@@ -90,7 +90,7 @@ export function WorkspaceBand() {
               </div>
               <div className={s.wsChromeMeta}>
                 <span className={s.wsStatusDot} />
-                <span className={s.wsChromePath}>/operator</span>
+                <span className={s.wsChromePath}>/workspace</span>
               </div>
             </div>
 

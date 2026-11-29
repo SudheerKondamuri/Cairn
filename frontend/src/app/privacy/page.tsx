@@ -42,7 +42,7 @@ export default async function Page() {
         <p>
           Source archives are removed immediately when analysis finishes. Saved
           reports expire after 30 days, and owners can delete individual reports
-          or their entire workspace earlier from <Link href="/operator/settings">Settings</Link>.
+          or their entire workspace earlier from <Link href="/workspace/settings">Settings</Link>.
           Workspace deletion revokes sessions and share links immediately, cancels
           active runs, purges report/chat/triage rows, and records a nonsecret
           deletion receipt. Note that immutable database backups taken prior to deletion
@@ -56,7 +56,7 @@ export default async function Page() {
           underlying storage.
         </p>
         <p>
-          <Link href="/operator">Open your workspace</Link> ·{" "}
+          <Link href="/workspace">Open your workspace</Link> ·{" "}
           <a href="https://github.com/SudheerKondamuri/Cairn">
             Source and local setup
           </a>

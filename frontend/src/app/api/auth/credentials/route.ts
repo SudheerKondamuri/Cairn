@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  boundedBody,
   cookieOptions,
   localAccessEnabled,
   passwordAuthEnabled,
@@ -38,8 +39,15 @@ export async function POST(request: Request) {
     returnTo?: string;
   };
   try {
-    body = await request.json();
-  } catch {
+    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await boundedBody(request, 4096)));
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid body");
+  } catch (error) {
+    if (error instanceof Error && error.message === "BODY_LIMIT") {
+      return NextResponse.json(
+        { code: "body_limit", error: "The authentication payload exceeds the size limit." },
+        { status: 413 },
+      );
+    }
     return NextResponse.json(
       { code: "invalid_json", error: "Invalid authentication payload." },
       { status: 400 },
@@ -85,7 +93,7 @@ export async function POST(request: Request) {
         code: payload.code || "auth_failed",
         error: payload.message || payload.error || "Sign-in failed. Check your details and try again.",
       },
-      { status: upstreamRes.status || 401, headers: { "Cache-Control": "no-store" } },
+      { status: upstreamRes.ok ? 502 : upstreamRes.status, headers: { "Cache-Control": "no-store" } },
     );
   }
 

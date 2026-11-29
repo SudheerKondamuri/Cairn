@@ -67,7 +67,7 @@ def test_account_export_immutable_share_deletion_receipt_and_admin_telemetry(tmp
             }
         )
         client = app.test_client()
-        store = app.extensions["web_store"]
+        store = app.extensions["workspace_store"]
         svc = {"X-Cairn-API-Key": "phase6-key"}
 
         tok_a = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "owner-a"}).json["token"]
@@ -206,6 +206,7 @@ def test_workspace_credentials_registration_login_and_purge(tmp_path):
             "API_KEY": "phase6-cred-secret",
             "LOCAL_ACCESS": False,
             "PASSWORD_AUTH": True,
+            "ADMIN_IDENTITIES": "email:dev@example.com",
             "UPLOAD_ROOT": str(tmp_path),
             "API_RATE_LIMIT": 1000,
         }
@@ -229,10 +230,21 @@ def test_workspace_credentials_registration_login_and_purge(tmp_path):
         json={"email": "dev@example.com", "password": "another-password"},
     ).status_code == 409
 
-    me = client.get("/api/web/me", headers={**svc, "X-Cairn-Session": tok1})
+    credentials_headers = {**svc, "X-Cairn-Session": tok1}
+    me = client.get("/api/web/account", headers=credentials_headers)
     assert me.status_code == 200
+    assert client.get("/api/web/me", headers=credentials_headers).json == me.json
     assert "email:dev@example.com" in me.json["identities"]
     assert me.json["display_name"] == "Dev Reviewer"
+    assert me.json["admin"] is False
+    assert client.get("/api/web/admin", headers=credentials_headers).status_code == 403
+
+    app.config["INVITED_IDENTITIES"] = "email:invited@example.com"
+    assert client.post(
+        "/api/web/auth/register",
+        headers=svc,
+        json={"email": "invited@example.com", "password": "correct-horse-battery"},
+    ).status_code == 403
 
     wrong = client.post(
         "/api/web/auth/login",

@@ -16,7 +16,7 @@ type Turn = {
 };
 
 export function ReportConversation({ id }: { id: string }) {
-  const url = "/api/operator/investigations/" + id + "/conversation";
+  const url = "/api/workspace/investigations/" + id + "/conversation";
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -55,7 +55,7 @@ export function ReportConversation({ id }: { id: string }) {
     setTestNotice("");
     setFailure("");
     try {
-      const res = await fetch("/api/operator/chat/test-endpoint", {
+      const res = await fetch("/api/workspace/chat/test-endpoint", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

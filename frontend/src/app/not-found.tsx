@@ -9,7 +9,7 @@ export default function NotFound() {
       <span className="large-state-number">404</span>
       <h1>This path ends here.</h1>
       <p>The page or published investigation could not be found.</p>
-      <Link className="button primary-button" href="/investigations">
+      <Link className="button primary-button" href="/examples">
         Browse investigations
       </Link>
     </main>

@@ -27,7 +27,7 @@ export function SignIn({
             Your source and results stay private.
           </p>
         </div>
-        <Link href="/investigations">
+        <Link href="/examples">
           Explore a recorded investigation <ArrowRight size={17} />
         </Link>
       </div>

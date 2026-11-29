@@ -13,7 +13,7 @@ export async function GET(
   if ((provider !== "google" && provider !== "github") || !configured[provider]) {
     if (request.headers.get("accept")?.includes("text/html")) {
       return NextResponse.redirect(
-        new URL("/operator/sign-in?error=provider_unavailable", appOrigin()),
+        new URL("/sign-in?error=provider_unavailable", appOrigin()),
       );
     }
     return NextResponse.json(
@@ -26,7 +26,7 @@ export async function GET(
   const returnTo = sanitizeReturnTo(reqUrl.searchParams.get("returnTo"));
   const session = await sessionToken();
   if (linking && (!session || !(await currentAccount())))
-    return NextResponse.redirect(new URL("/operator/sign-in?error=session_expired", appOrigin()));
+    return NextResponse.redirect(new URL("/sign-in?error=session_expired", appOrigin()));
   const binding = linking ? createHash("sha256").update(session).digest("hex") : null;
   const state = generateState(),
     verifier = generateCodeVerifier(),

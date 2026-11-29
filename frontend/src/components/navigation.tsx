@@ -5,7 +5,7 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { Wordmark } from "./brand";
 
 const links = [
-  { href: "/investigations", label: "Examples" },
+  { href: "/examples", label: "Examples" },
   { href: "/guide", label: "Guide" },
   { href: "#how-it-works", label: "How it works" },
   {
@@ -70,7 +70,7 @@ export function Navigation() {
           </a>
         ))}
       </nav>
-      <a className="header-action" href="/operator">
+      <a className="header-action" href="/workspace">
         Open workspace <ArrowUpRight size={16} />
       </a>
       <button
@@ -102,7 +102,7 @@ export function Navigation() {
             <ArrowUpRight size={18} />
           </a>
         ))}
-        <a href="/operator" onClick={() => setOpen(false)}>
+        <a href="/workspace" onClick={() => setOpen(false)}>
           Open workspace <ArrowUpRight size={18} />
         </a>
       </nav>

@@ -150,7 +150,7 @@ export function WorkspaceShowcase() {
         </div>
 
         <Link
-          href={isVerify ? "/investigations" : "/operator/audits/new"}
+          href={isVerify ? "/examples" : "/workspace/audits/new"}
           className={s.workspaceDeepLink}
         >
           <span>

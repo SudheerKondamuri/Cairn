@@ -24,8 +24,8 @@ export async function GET(
       return NextResponse.redirect(
         new URL(
           existingSession
-            ? "/operator/settings?error=connection_denied"
-            : "/operator/sign-in?error=denied",
+            ? "/workspace/settings?error=connection_denied"
+            : "/sign-in?error=denied",
           appOrigin(),
         ),
       );
@@ -96,7 +96,7 @@ export async function GET(
     if (!session.ok) throw new Error("Account unavailable");
     const token = saved.binding ? current : (await session.json()).token;
     const destination = saved.binding
-      ? `/operator/settings?connected=${encodeURIComponent(provider)}`
+      ? `/workspace/settings?connected=${encodeURIComponent(provider)}`
       : sanitizeReturnTo(saved.returnTo);
     const response = NextResponse.redirect(new URL(destination, appOrigin()));
     if (!saved.binding) response.cookies.set(SESSION_COOKIE, token, cookieOptions());
@@ -119,8 +119,8 @@ export async function GET(
     return NextResponse.redirect(
       new URL(
         existingSession
-          ? `/operator/settings?error=${reason}`
-          : `/operator/sign-in?error=${reason}`,
+          ? `/workspace/settings?error=${reason}`
+          : `/sign-in?error=${reason}`,
         appOrigin(),
       ),
     );

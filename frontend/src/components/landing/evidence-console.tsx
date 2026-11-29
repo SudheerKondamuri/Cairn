@@ -197,7 +197,7 @@ export function EvidenceConsole({ cases }: { cases: EvidenceConsoleCase[] }) {
                 <strong>Recommended next step:</strong> {activeCase.nextAction}
               </p>
               <Link
-                href={`/investigations/${activeCase.slug}`}
+                href={`/examples/${activeCase.slug}`}
                 className={s.specimenLink}
               >
                 Open full report

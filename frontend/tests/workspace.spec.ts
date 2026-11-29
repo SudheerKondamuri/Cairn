@@ -29,10 +29,10 @@ async function openAccountOrNavMenu(page: Page) {
   }
 }
 for (const path of [
-  "/investigations",
-  "/investigations/northstar-vulnerable",
+  "/examples",
+  "/examples/northstar-vulnerable",
   "/guide",
-  "/operator/sign-in",
+  "/sign-in",
 ]) {
   test(`public screen is readable and keyboard discoverable: ${path}`, async ({
     page,
@@ -47,12 +47,12 @@ for (const path of [
 test("published cases filter, recover an empty search, and expose real requests", async ({
   page,
 }) => {
-  await page.goto("/investigations");
+  await page.goto("/examples");
   await page
-    .getByRole("textbox", { name: "Search published investigations" })
+    .getByRole("textbox", { name: "Search recorded examples" })
     .fill("absent-case");
   await expect(
-    page.getByRole("heading", { name: "No matching investigations" }),
+    page.getByRole("heading", { name: "No matching examples" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await page
@@ -81,16 +81,24 @@ test("account session protects private routes and sign-out revokes it", async ({
   page,
 }) => {
   expect(
-    (await page.request.get("/api/operator/investigations")).status(),
+    (await page.request.get("/api/workspace/activity")).status(),
   ).toBe(401);
-  await page.goto("/operator");
-  await expect(page).toHaveURL(/sign-in/);
+  await page.goto("/operator/investigations?status=completed");
+  expect(new URL(page.url()).pathname).toBe("/sign-in");
+  expect(new URL(page.url()).searchParams.get("returnTo")).toBe(
+    "/workspace/verifications?status=completed",
+  );
   await login(page);
-  await page.goto("/operator");
+  await page.goto("/workspace");
   await expect(page.getByText("3 of 3 investigations available")).toBeVisible();
+  const account = await page.request.get("/api/workspace/account");
+  const legacyAccount = await page.request.get("/api/operator/me", { maxRedirects: 0 });
+  expect(account.status()).toBe(200);
+  expect(legacyAccount.status()).toBe(200);
+  expect((await legacyAccount.json()).account_id).toBe((await account.json()).account_id);
   expect(
     (
-      await page.request.post("/api/operator/allowance-request", {
+      await page.request.post("/api/workspace/account/allowance-requests", {
         headers: { Origin: "https://untrusted.example" },
       })
     ).status(),
@@ -99,14 +107,14 @@ test("account session protects private routes and sign-out revokes it", async ({
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/sign-in/);
   expect(
-    (await page.request.get("/api/operator/investigations")).status(),
+    (await page.request.get("/api/workspace/investigations")).status(),
   ).toBe(401);
 });
 test("guided owned example queues, reports activity, cancels and refunds before execution", async ({
   page,
 }) => {
   await login(page);
-  await page.goto("/operator/investigations/new");
+  await page.goto("/workspace/verifications/new");
   await page.getByText("Advanced · Live VM reproduction (legacy Celesto sandbox)").click();
   await page
     .getByRole("button", { name: "Use the owned Northstar example" })
@@ -119,7 +127,7 @@ test("guided owned example queues, reports activity, cancels and refunds before 
     })
     .check();
   await page.getByRole("button", { name: "Start investigation" }).click();
-  await expect(page).toHaveURL(/operator\/investigations\/inv-/);
+  await expect(page).toHaveURL(/workspace\/verifications\/inv-/);
   await expect(
     page.getByText(
       "Accepted and queued for an isolated Celesto investigation.",
@@ -131,7 +139,7 @@ test("guided owned example queues, reports activity, cancels and refunds before 
   await expect(
     page.getByRole("heading", { name: "Investigation cancelled" }),
   ).toBeVisible();
-  await page.goto("/operator");
+  await page.goto("/workspace");
   await expect(page.getByText("3 of 3 investigations available")).toBeVisible();
   await accessible(page);
 });
@@ -139,7 +147,7 @@ test("completed report exports, shares, revokes, and remains isolated", async ({
   page,
 }) => {
   await login(page);
-  await page.goto("/operator/investigations/new");
+  await page.goto("/workspace/verifications/new");
   await page.getByText("Advanced · Live VM reproduction (legacy Celesto sandbox)").click();
   await page
     .getByRole("button", { name: "Use the owned Northstar example" })
@@ -152,7 +160,7 @@ test("completed report exports, shares, revokes, and remains isolated", async ({
     })
     .check();
   await page.getByRole("button", { name: "Start investigation" }).click();
-  await expect(page).toHaveURL(/operator\/investigations\/inv-/);
+  await expect(page).toHaveURL(/workspace\/verifications\/inv-/);
   const id = page.url().split("/").pop()!;
   await page.request.post(`http://127.0.0.1:8181/api/test/complete/${id}`, {
     headers: { "X-Cairn-API-Key": serviceKey },
@@ -161,7 +169,7 @@ test("completed report exports, shares, revokes, and remains isolated", async ({
   await expect(
     page.getByRole("heading", { name: "Vulnerability verified", exact: true }),
   ).toBeVisible();
-  const pdf = await page.request.get(`/api/operator/investigations/${id}/pdf`);
+  const pdf = await page.request.get(`/api/workspace/investigations/${id}/pdf`);
   expect(pdf.status()).toBe(200);
   expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
   await page.getByRole("button", { name: "Share report", exact: true }).click();
@@ -182,14 +190,14 @@ test("completed report exports, shares, revokes, and remains isolated", async ({
   await expect(page.getByRole("heading",{name:/not found|missing|doesn.t exist|couldn.t find|path/i})).toBeVisible();
   await login(page);
   expect(
-    (await page.request.get(`/api/operator/investigations/${id}`)).status(),
+    (await page.request.get(`/api/workspace/investigations/${id}`)).status(),
   ).toBe(404);
 });
 test("GitHub import fields, theme, and administrator controls are usable", async ({
   page,
 }) => {
   await login(page, "browser-admin");
-  await page.goto("/operator/investigations/new");
+  await page.goto("/workspace/verifications/new");
   await page.getByText("Advanced · Live VM reproduction (legacy Celesto sandbox)").click();
   await page.getByLabel("Source location").selectOption("github_app");
   await expect(
@@ -213,21 +221,21 @@ test("GitHub import fields, theme, and administrator controls are usable", async
 test("horizontal shell, both task entry points, activity URL filters, settings, and accessibility hold", async ({
   page,
 }) => {
-  await page.goto("/operator/sign-in?error=denied&returnTo=%2Foperator%2Fsettings");
+  await page.goto("/sign-in?error=denied&returnTo=%2Fworkspace%2Fsettings");
   await expect(page.locator("p.inline-alert")).toContainText("cancelled");
 
   await login(page, "browser-admin");
-  await page.goto("/operator");
+  await page.goto("/workspace");
   await expect(page.getByRole("heading", { level: 1, name: "Workspace" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Verify a report" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Audit an application" }).first()).toBeVisible();
 
   await page.getByRole("link", { name: "Audit an application" }).first().click();
-  await expect(page).toHaveURL(/\/operator\/audits\/new$/);
+  await expect(page).toHaveURL(/\/workspace\/audits\/new$/);
   await expect(page.getByRole("heading", { name: "Audit an application" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start audit" })).toBeEnabled();
 
-  await page.goto("/operator/activity");
+  await page.goto("/workspace/activity");
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await page.getByLabel("Workflow type").selectOption("verification");
   await expect(page).toHaveURL(/workflow=verification/);
@@ -240,12 +248,12 @@ test("horizontal shell, both task entry points, activity URL filters, settings, 
     await accountBtn.click();
   }
   await page.getByRole("link", { name: /Connections & settings/i }).click();
-  await expect(page).toHaveURL(/\/operator\/settings$/);
+  await expect(page).toHaveURL(/\/workspace\/settings$/);
   await expect(page.getByRole("heading", { name: "Model and privacy" })).toBeVisible();
 
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/operator");
+    await page.goto("/workspace");
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
     );
@@ -267,7 +275,7 @@ test("revision evidence, custom LLM endpoint UI, and private questions survive r
   });
   expect(res.status()).toBe(201);
   const {investigation_id:id}=await res.json();
-  await page.goto("/operator/investigations/"+id);
+  await page.goto("/workspace/verifications/"+id);
   await expect(page.getByRole("heading",{name:"Claim awaiting verification"})).toBeVisible();
   await page.getByLabel("Answer method").selectOption("custom");
   await expect(page.getByLabel("OpenAI-compatible base URL")).toBeVisible();
@@ -278,7 +286,7 @@ test("revision evidence, custom LLM endpoint UI, and private questions survive r
   await expect(page.getByText("[coverage]",{exact:true})).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading",{name:"What checks are covered?"})).toBeVisible();
-  expect((await (await page.request.get("/api/operator/investigations/"+id+"/report")).json()).commit).toBe("a".repeat(40));
+  expect((await (await page.request.get("/api/workspace/investigations/"+id+"/report")).json()).commit).toBe("a".repeat(40));
 });
 
 test("real application audit slice uploads archives, persists findings and clean opposite, and repeats deterministically", async ({
@@ -302,12 +310,12 @@ test("real application audit slice uploads archives, persists findings and clean
     const cleanTar = packFixture("audit_clean_flask");
 
     await login(page);
-    await page.goto("/operator/audits/new");
+    await page.goto("/workspace/audits/new");
     await page.getByLabel(/Project label/).fill("demo-flask-app");
     await page.locator("#audit-archive").setInputFiles(vulnTar);
     await page.getByRole("button", { name: "Start audit" }).click();
 
-    await expect(page).toHaveURL(/\/operator\/audits\/inv-/);
+    await expect(page).toHaveURL(/\/workspace\/audits\/inv-/);
     await expect(
       page.getByRole("heading", { name: /2 findings? in \d+ assessed checks?/ }),
     ).toBeVisible({ timeout: 15_000 });
@@ -319,15 +327,15 @@ test("real application audit slice uploads archives, persists findings and clean
 
     const firstId = page.url().split("/").pop()!.split("?")[0];
     const firstJson = await (
-      await page.request.get(`/api/operator/investigations/${firstId}/report`)
+      await page.request.get(`/api/workspace/investigations/${firstId}/report`)
     ).json();
 
     // Clean opposite fixture
-    await page.goto("/operator/audits/new");
+    await page.goto("/workspace/audits/new");
     await page.getByLabel(/Project label/).fill("demo-flask-app");
     await page.locator("#audit-archive").setInputFiles(cleanTar);
     await page.getByRole("button", { name: "Start audit" }).click();
-    await expect(page).toHaveURL(/\/operator\/audits\/inv-/);
+    await expect(page).toHaveURL(/\/workspace\/audits\/inv-/);
     await expect(
       page.getByRole("heading", { name: "No findings in the assessed checks" }).first(),
     ).toBeVisible({ timeout: 15_000 });
@@ -337,7 +345,7 @@ test("real application audit slice uploads archives, persists findings and clean
     ).toBeVisible();
 
     // Repeat same vulnerable snapshot -> identical digest & normalized findings
-    await page.goto("/operator/audits/new");
+    await page.goto("/workspace/audits/new");
     await page.getByLabel(/Project label/).fill("demo-flask-app");
     await page.locator("#audit-archive").setInputFiles(vulnTar);
     await page.getByRole("button", { name: "Start audit" }).click();
@@ -346,13 +354,13 @@ test("real application audit slice uploads archives, persists findings and clean
     ).toBeVisible({ timeout: 15_000 });
     const repeatId = page.url().split("/").pop()!.split("?")[0];
     const repeatJson = await (
-      await page.request.get(`/api/operator/investigations/${repeatId}/report`)
+      await page.request.get(`/api/workspace/investigations/${repeatId}/report`)
     ).json();
     expect(repeatJson.source.content_digest).toBe(firstJson.source.content_digest);
     expect(repeatJson.findings).toEqual(firstJson.findings);
 
     // Filterable in Activity
-    await page.goto("/operator/activity?workflow=audit");
+    await page.goto("/workspace/activity?workflow=audit");
     await expect(page.getByText("demo-flask-app").first()).toBeVisible();
   } finally {
     rmSync(workDir, { recursive: true, force: true });
@@ -383,7 +391,7 @@ test("claim verification validates input, switches tabs preserving drafts, and s
     const expSpreadTar = packFixture("audit_express_spread");
 
     await login(page);
-    await page.goto("/operator/investigations/new");
+    await page.goto("/workspace/verifications/new");
     await accessible(page);
 
     const claimInput = page.getByLabel("One claim assertion to verify");
@@ -405,11 +413,11 @@ test("claim verification validates input, switches tabs preserving drafts, and s
     await page.getByRole("checkbox", { name: /I own this source/ }).check();
     await page.getByRole("button", { name: "Verify claim" }).click();
 
-    await expect(page).toHaveURL(/\/operator\/investigations\/inv-/);
+    await expect(page).toHaveURL(/\/workspace\/verifications\/inv-/);
     await expect(page.getByRole("heading", { name: "Supported", exact: true })).toBeVisible({ timeout: 15_000 });
     const supportedId = page.url().split("/").pop()!.split("?")[0];
     const supportedJson = await (
-      await page.request.get(`/api/operator/investigations/${supportedId}/report`)
+      await page.request.get(`/api/workspace/investigations/${supportedId}/report`)
     ).json();
     expect(supportedJson.kind).toBe("claim_review");
     expect(supportedJson.schema_version).toBe(1);
@@ -417,7 +425,7 @@ test("claim verification validates input, switches tabs preserving drafts, and s
     await accessible(page);
 
     // 2. Contradicted outcome (clean Express opposite)
-    await page.goto("/operator/investigations/new");
+    await page.goto("/workspace/verifications/new");
     await page.getByLabel("One claim assertion to verify").fill("Express sets cookie.secure to false in src/server.js.");
     await page.getByLabel("Supported rule predicate").selectOption("SRC-EXPRESS-COOKIE");
     await page.getByLabel("Repository-relative file path").fill("src/server.js");
@@ -427,7 +435,7 @@ test("claim verification validates input, switches tabs preserving drafts, and s
     await expect(page.getByRole("heading", { name: "Contradicted", exact: true })).toBeVisible({ timeout: 15_000 });
 
     // 3. Insufficient evidence outcome (spread expression)
-    await page.goto("/operator/investigations/new");
+    await page.goto("/workspace/verifications/new");
     await page.getByLabel("One claim assertion to verify").fill("Express sets cookie.secure to false in spread config.");
     await page.getByLabel("Supported rule predicate").selectOption("SRC-EXPRESS-COOKIE");
     await page.getByLabel("Repository-relative file path").fill("src/server.js");
@@ -461,24 +469,24 @@ test("green GitHub check run stays insufficient and audit finding round-trips cl
     await login(page);
 
     // 1. Green CI check run alone leaves claim insufficient_evidence
-    await page.goto("/operator/investigations/new");
+    await page.goto("/workspace/verifications/new");
     await page.getByLabel("One claim assertion to verify").fill("Passing unit tests mean production session cookies are secure.");
     await page.getByRole("tab", { name: "GitHub check runs" }).click();
     await page.getByRole("button", { name: "Verify claim" }).click();
     await expect(page.getByRole("heading", { name: "Insufficient evidence", exact: true })).toBeVisible({ timeout: 15_000 });
 
     // 2. Audit Flask fixture, click Review as a claim, settle Supported, link back to finding
-    await page.goto("/operator/audits/new");
+    await page.goto("/workspace/audits/new");
     await page.getByLabel(/Project label/).fill("flask-claim-link");
     await page.locator("#audit-archive").setInputFiles(vulnFlask);
     await page.getByRole("button", { name: "Start audit" }).click();
-    await expect(page).toHaveURL(/\/operator\/audits\/inv-/);
+    await expect(page).toHaveURL(/\/workspace\/audits\/inv-/);
     await expect(page.getByRole("heading", { name: /2 findings? in \d+ assessed checks?/ })).toBeVisible({ timeout: 15_000 });
 
     const auditUrl = page.url();
     await page.locator(".finding-list-item").first().click();
     await page.getByRole("link", { name: "Review as a claim" }).click();
-    await expect(page).toHaveURL(/\/operator\/investigations\/new\?fromAudit=inv-.*&finding=/);
+    await expect(page).toHaveURL(/\/workspace\/verifications\/new\?fromAudit=inv-.*&finding=/);
     await expect(page.getByText(/Linked finding:/)).toBeVisible();
     await page.getByRole("button", { name: "Verify claim" }).click();
 
@@ -523,19 +531,19 @@ test("phase 5 revision review desk: triage concurrency conflict, comparison acro
     const token = await login(page);
 
     // 1. Upload baseline & candidate revisions of the same project
-    await page.goto("/operator/audits/new");
+    await page.goto("/workspace/audits/new");
     await page.getByLabel(/Project label/).fill("rev-desk-app");
     await page.locator("#audit-archive").setInputFiles(baseTar);
     await page.getByRole("button", { name: "Start audit" }).click();
-    await expect(page).toHaveURL(/\/operator\/audits\/inv-/);
+    await expect(page).toHaveURL(/\/workspace\/audits\/inv-/);
     await expect(page.getByRole("heading", { name: /2 findings?/ })).toBeVisible({ timeout: 15_000 });
     const baseId = page.url().split("/").pop()!.split("?")[0];
 
-    await page.goto("/operator/audits/new");
+    await page.goto("/workspace/audits/new");
     await page.getByLabel(/Project label/).fill("rev-desk-app");
     await page.locator("#audit-archive").setInputFiles(candTar);
     await page.getByRole("button", { name: "Start audit" }).click();
-    await expect(page).toHaveURL(/\/operator\/audits\/inv-/);
+    await expect(page).toHaveURL(/\/workspace\/audits\/inv-/);
     await expect(page.getByRole("heading", { name: /2 findings?/ })).toBeVisible({ timeout: 15_000 });
     const candId = page.url().split("/").pop()!.split("?")[0];
 
@@ -551,7 +559,7 @@ test("phase 5 revision review desk: triage concurrency conflict, comparison acro
     // Simulate concurrent tab updating finding f-01 to acknowledged v3
     const selectedFid = new URL(page.url()).searchParams.get("finding") || "f-01";
     const extUpdate = await page.request.patch(
-      `/api/operator/audits/${candId}/findings/${selectedFid}`,
+      `/api/workspace/audits/${candId}/findings/${selectedFid}`,
       {
         headers: { Origin: "http://127.0.0.1:3100" },
         data: { triage_state: "acknowledged", expected_version: 2, reason: "Concurrent update" },
@@ -616,7 +624,7 @@ test("phase 6 public audit example, guide, retention expiry, settings export, se
   page,
 }) => {
   // 1. Public sanitized audit example renders cleanly read-only
-  await page.goto("/investigations/northstar-config-audit");
+  await page.goto("/examples/northstar-config-audit");
   await expect(page.getByRole("heading", { name: /2 findings? in 4 assessed checks?/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Dismiss finding" })).toHaveCount(0);
   await accessible(page);
@@ -627,7 +635,7 @@ test("phase 6 public audit example, guide, retention expiry, settings export, se
 
   // 2. Completed workspace run displays expiry date & diagnostics
   await login(page);
-  const gh = await page.request.post("/api/operator/claim-reviews", {
+  const gh = await page.request.post("/api/workspace/claim-reviews", {
     headers: { Origin: "http://127.0.0.1:3100", "Idempotency-Key": crypto.randomUUID() },
     data: {
       evidence_mode: "github_checks",
@@ -640,13 +648,13 @@ test("phase 6 public audit example, guide, retention expiry, settings export, se
   });
   expect(gh.status()).toBe(201);
   const { investigation_id: jobId } = await gh.json();
-  await page.goto(`/operator/investigations/${jobId}`);
+  await page.goto(`/workspace/verifications/${jobId}`);
   await expect(page.getByText(/Retained until .* UTC\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy diagnostics" })).toBeVisible();
 
   // 3. Settings: Export my data, Sign out other sessions, Delete my workspace
-  await page.goto("/operator/settings");
-  const exportRes = await page.request.get("/api/operator/account/export");
+  await page.goto("/workspace/settings");
+  const exportRes = await page.request.get("/api/workspace/account/export");
   expect(exportRes.status()).toBe(200);
   const expBody = await exportRes.json();
   expect(expBody.export_version).toBe(1);
@@ -661,14 +669,19 @@ test("phase 6 public audit example, guide, retention expiry, settings export, se
   await expect(page.getByText(/Deletion receipt del-/)).toBeVisible();
 
   // Session cookie & upstream token are revoked immediately
-  expect((await page.request.get("/api/operator/investigations")).status()).toBe(401);
+  expect((await page.request.get("/api/workspace/investigations")).status()).toBe(401);
 });
 
 test("email credential authentication and returnTo routing work end-to-end without OAuth env vars", async ({
   page,
 }) => {
-  await page.goto("/operator/audits/new");
-  await expect(page).toHaveURL(/\/operator\/sign-in\?.*returnTo=%2Foperator%2Faudits%2Fnew/);
+  await page.goto("/workspace/audits/new");
+  await expect(page).toHaveURL(/\/sign-in\?.*returnTo=%2Fworkspace%2Faudits%2Fnew/);
+  const oversized = await page.request.post("/api/auth/credentials", {
+    headers: { Origin: "http://127.0.0.1:3100" },
+    data: { password: "a".repeat(4096) },
+  });
+  expect(oversized.status()).toBe(413);
 
   const email = `reviewer-${crypto.randomUUID()}@cairn.local`;
   await page.getByRole("tab", { name: "Create account" }).click();
@@ -677,17 +690,17 @@ test("email credential authentication and returnTo routing work end-to-end witho
   await page.getByLabel("Password", { exact: true }).fill("strong-passphrase-123");
   await page.getByRole("button", { name: "Create workspace account" }).click();
 
-  await expect(page).toHaveURL(/\/operator\/audits\/new$/);
+  await expect(page).toHaveURL(/\/workspace\/audits\/new$/);
   await expect(page.getByRole("heading", { name: "Audit an application" })).toBeVisible();
 
-  await page.goto("/operator/audits");
+  await page.goto("/workspace/audits");
   await expect(page.getByRole("heading", { name: "Application audits" })).toBeVisible();
-  await page.goto("/operator/investigations");
+  await page.goto("/workspace/verifications");
   await expect(page.getByRole("heading", { name: "Verifications" })).toBeVisible();
 
   await openAccountOrNavMenu(page);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page).toHaveURL(/\/operator\/sign-in/);
+  await expect(page).toHaveURL(/\/sign-in/);
 
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("wrong-password");
@@ -696,6 +709,6 @@ test("email credential authentication and returnTo routing work end-to-end witho
 
   await page.getByLabel("Password", { exact: true }).fill("strong-passphrase-123");
   await page.getByRole("button", { name: "Sign in to workspace" }).click();
-  await expect(page).toHaveURL(/\/operator$/);
+  await expect(page).toHaveURL(/\/workspace$/);
   await expect(page.getByRole("heading", { level: 1, name: "Workspace" })).toBeVisible();
 });

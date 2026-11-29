@@ -13,7 +13,7 @@ import pytest
 
 from api.allowances import AdmissionDenied
 from api.app import create_app
-from api.web_store import WebStore
+from api.workspace_store import WorkspaceStore
 from core.bundles import (
     ArchiveTooLargeError,
     BundleValidationError,
@@ -92,7 +92,7 @@ def test_populated_legacy_database_migrates_idempotently_twice():
                 (jid, json.dumps(kind), json.dumps(result)),
             )
 
-    store = WebStore(DSN)
+    store = WorkspaceStore(DSN)
     # Run all migrations (including 005 and 006) via connect(), then force a second pass explicitly.
     with store.connect() as db:
         for migration in sorted(MIGRATIONS_DIR.glob("*.sql")):
@@ -112,7 +112,7 @@ def test_populated_legacy_database_migrates_idempotently_twice():
 
 def test_job_kind_worker_routing_prevents_legacy_worker_claiming_audits():
     _reset_schema()
-    store = WebStore(DSN)
+    store = WorkspaceStore(DSN)
     owner_a = store.identity(store.login("github", "route-a"))["account_id"]
     owner_b = store.identity(store.login("github", "route-b"))["account_id"]
 
@@ -165,7 +165,7 @@ def test_cross_account_ownership_isolation_and_session_revocation(tmp_path):
     tok_a2 = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "user-a"}).json["token"]
     tok_b = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "user-b"}).json["token"]
 
-    store = app.extensions["web_store"]
+    store = app.extensions["workspace_store"]
     acct_a = store.identity(tok_a1)["account_id"]
     job_a, _ = store.submit(acct_a, "owner-iso-key-0001", "c" * 64, "Private A", {"runtime": "python"}, "a.tar.gz")
     claimed = store.claim(worker_id="w-iso")
@@ -275,7 +275,7 @@ def test_concurrent_same_key_submissions_reserve_once():
     from concurrent.futures import ThreadPoolExecutor
 
     _reset_schema()
-    store = WebStore(DSN)
+    store = WorkspaceStore(DSN)
     owner = store.identity(store.login("github", "race-owner"))["account_id"]
 
     def attempt(digest: str):

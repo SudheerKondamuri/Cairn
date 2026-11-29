@@ -15,10 +15,10 @@ test("capture the finished surfaces at desktop, tablet, and phone sizes", async 
     await page.setViewportSize({ width, height: 1000 });
     for (const [name, url] of [
       ["landing", "/"],
-      ["catalog", "/investigations"],
-      ["report", "/investigations/northstar-vulnerable"],
+      ["catalog", "/examples"],
+      ["report", "/examples/northstar-vulnerable"],
       ["guide", "/guide"],
-      ["signin", "/operator/sign-in"],
+      ["signin", "/sign-in"],
     ]) {
       await page.goto(url);
       await page.evaluate(() => document.fonts.ready);
@@ -57,8 +57,8 @@ test("capture the finished surfaces at desktop, tablet, and phone sizes", async 
     }
     await login(page);
     for (const [name, url] of [
-      ["operator", "/operator"],
-      ["submission", "/operator/investigations/new"],
+      ["operator", "/workspace"],
+      ["submission", "/workspace/verifications/new"],
     ]) {
       await page.goto(url);
       if (name === "operator")

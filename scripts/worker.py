@@ -19,7 +19,7 @@ from investigate import run_investigation
 from core.bundles import extract_source_archive
 from core.investigation import InvestigationSpec
 from api.repository import RunRepository
-from api.web_store import WebStore
+from api.workspace_store import WorkspaceStore
 from api.allowances import AdmissionDenied
 from core.control import InvestigationCancelled
 
@@ -210,7 +210,7 @@ def run_worker(
 ) -> int:
     """Keep polling so jobs submitted after startup are not stranded."""
 
-    web = WebStore(repository.dsn) if isinstance(repository, RunRepository) else None
+    web = WorkspaceStore(repository.dsn) if isinstance(repository, RunRepository) else None
     while True:
         if web is not None:
             web.purge(upload_root)

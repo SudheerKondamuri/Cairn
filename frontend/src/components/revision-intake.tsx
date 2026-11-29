@@ -75,7 +75,7 @@ export function RevisionIntake({
               const result = await response.json();
               if (!response.ok) throw Error(result.error);
               router.push(
-                "/operator/investigations/" + result.investigation_id,
+                "/workspace/verifications/" + result.investigation_id,
               );
             } catch (err) {
               setIssue(

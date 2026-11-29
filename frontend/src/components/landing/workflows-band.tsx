@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import s from "./sections.module.css";
@@ -10,6 +11,8 @@ type WorkflowBlock = {
   href: string;
   imageSrc: string;
   imageAlt: string;
+  width: number;
+  height: number;
 };
 
 const WORKFLOW_BLOCKS: WorkflowBlock[] = [
@@ -19,8 +22,10 @@ const WORKFLOW_BLOCKS: WorkflowBlock[] = [
     phrase:
       "Boot the target inside an air-gapped microVM, replay the claimed exploit over loopback, and confirm the marker independently.",
     cta: "Verify a finding",
-    href: "/operator/investigations/new",
+    href: "/workspace/verifications/new",
     imageSrc: "/art/workflow-verify.png",
+    width: 1156,
+    height: 831,
     imageAlt:
       "Isometric cutaway of a sealed cylindrical frosted-glass verification chamber on a carbon baseplate with an external overhead optical sight lens and emerald confirmation sensor",
   },
@@ -30,8 +35,10 @@ const WORKFLOW_BLOCKS: WorkflowBlock[] = [
     phrase:
       "Mount an archive or pinned commit read-only to check cookies, TLS, secrets, and dependencies—with explicit coverage gaps.",
     cta: "Audit a repository",
-    href: "/operator/audits/new",
+    href: "/workspace/audits/new",
     imageSrc: "/art/workflow-audit.png",
+    width: 1145,
+    height: 726,
     imageAlt:
       "Isometric cutaway of stacked frosted-glass source plates locked inside a bolted read-only rack on a carbon baseplate beneath a stationary optical emerald scan bridge",
   },
@@ -75,9 +82,12 @@ export function WorkflowsBand() {
                 }`}
               >
                 <div className={s.workflowArtStage}>
-                  <img
+                  <Image
                     src={item.imageSrc}
                     alt={item.imageAlt}
+                    width={item.width}
+                    height={item.height}
+                    sizes="(max-width: 760px) 90vw, 42vw"
                     className={s.workflowArtImg}
                     referrerPolicy="no-referrer"
                   />

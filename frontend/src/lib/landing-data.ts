@@ -223,7 +223,7 @@ export const WORKFLOW_SPECS: Record<WorkflowId, WorkflowSpec> = {
     index: "01",
     title: "Verify a reported finding",
     shortLabel: "Verify a finding",
-    href: "/operator/investigations/new",
+    href: "/workspace/verifications/new",
     ctaLabel: "Verify a finding",
     summary:
       "Supply a free-text security report and the source revision it targets. Cairn runs the application inside a sealed Firecracker microVM, attempts the exploit for real, and confirms the result with an independent control-plane recheck.",
@@ -283,7 +283,7 @@ export const WORKFLOW_SPECS: Record<WorkflowId, WorkflowSpec> = {
     index: "02",
     title: "Audit a repository",
     shortLabel: "Audit a repository",
-    href: "/operator/audits/new",
+    href: "/workspace/audits/new",
     ctaLabel: "Audit a repository",
     summary:
       "Supply a source archive or pinned GitHub revision. Cairn mounts the snapshot read-only inside an offline, non-root scanner, sweeps multiple vulnerability classes, and reports findings alongside cleared checks and explicit coverage gaps.",

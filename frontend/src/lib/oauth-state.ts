@@ -13,7 +13,7 @@ export function saveState(
   state: string,
   verifier: string,
   binding: string | null,
-  returnTo = "/operator",
+  returnTo = "/workspace",
 ) {
   const payload = Buffer.from(
     JSON.stringify({

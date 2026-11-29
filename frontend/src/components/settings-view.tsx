@@ -49,7 +49,7 @@ function labelCapability(value: string | undefined): string {
 }
 
 function authLink(provider: "github" | "google"): string {
-  return `/api/auth/${provider}?link=1&returnTo=${encodeURIComponent("/operator/settings")}`;
+  return `/api/auth/${provider}?link=1&returnTo=${encodeURIComponent("/workspace/settings")}`;
 }
 
 export function SettingsView({
@@ -91,7 +91,7 @@ export function SettingsView({
       .catch(() => {
         if (active) setRepoError("Repository status could not be loaded.");
       });
-    fetch("/api/operator/sessions", { cache: "no-store" })
+    fetch("/api/workspace/sessions", { cache: "no-store" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (active && res.ok && Array.isArray(body.sessions)) {
@@ -105,7 +105,7 @@ export function SettingsView({
   }, []);
 
   async function refreshSessions() {
-    const res = await fetch("/api/operator/sessions", { cache: "no-store" }).catch(() => null);
+    const res = await fetch("/api/workspace/sessions", { cache: "no-store" }).catch(() => null);
     if (!res?.ok) return;
     const body = await res.json().catch(() => ({}));
     if (Array.isArray(body.sessions)) setSessions(body.sessions);
@@ -114,7 +114,7 @@ export function SettingsView({
   async function revokeOtherSessions() {
     setLifecycleErr("");
     setLifecycleMsg("");
-    const res = await fetch("/api/operator/sessions/revoke-others", {
+    const res = await fetch("/api/workspace/sessions/revoke-others", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -138,7 +138,7 @@ export function SettingsView({
   async function revokeSingleSession(sessionId: string) {
     setLifecycleErr("");
     setLifecycleMsg("");
-    const res = await fetch(`/api/operator/sessions/${encodeURIComponent(sessionId)}`, {
+    const res = await fetch(`/api/workspace/sessions/${encodeURIComponent(sessionId)}`, {
       method: "DELETE",
     }).catch(() => null);
     if (!res || !res.ok) {
@@ -155,7 +155,7 @@ export function SettingsView({
     setLifecycleErr("");
     setReauthNeeded(false);
     try {
-      const res = await fetch("/api/operator/account/delete", {
+      const res = await fetch("/api/workspace/account/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirm: deleteConfirm.trim() }),
@@ -369,7 +369,7 @@ export function SettingsView({
         <div className="entry-actions">
           <a
             className="subtle-button"
-            href="/api/operator/account/export"
+            href="/api/workspace/account/export"
             download="cairn-workspace-export.json"
           >
             Export my data
@@ -432,7 +432,7 @@ export function SettingsView({
             {reauthNeeded && (
               <Link
                 className="subtle-button"
-                href={`/operator/sign-in?returnTo=${encodeURIComponent("/operator/settings")}`}
+                href={`/sign-in?returnTo=${encodeURIComponent("/workspace/settings")}`}
               >
                 Sign in again to confirm deletion
               </Link>
@@ -487,7 +487,7 @@ export function SettingsView({
               {receipt.jobs_deleted === 1 ? "record" : "records"} removed, status:{" "}
               <code>{receipt.status}</code>). All active sessions and shared links were revoked immediately.
             </p>
-            <Link className="subtle-button" href="/operator/sign-in">
+            <Link className="subtle-button" href="/sign-in">
               Return to sign-in
             </Link>
           </div>

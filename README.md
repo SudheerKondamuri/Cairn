@@ -48,13 +48,13 @@ for Celesto microVMs):
 
 ## Local workspace
 
-Configure a private environment file using [.env.example](.env.example). Set a random service key, a database password and its matching connection URL. For a single-owner local showcase set `CAIRN_ACCESS_MODE=local`. Hosted mode requires GitHub or Google OAuth. Both web and API ports bind to loopback.
+Configure a private environment file using [.env.example](.env.example). Set a random service key, a database password and its matching connection URL. For a single-owner local showcase set `CAIRN_ACCESS_MODE=local`. Hosted mode supports email/password and optional GitHub and Google OAuth. Both web and API ports bind to loopback.
 
 ```sh
 docker compose up --build -d
 ```
 
-Open [the workspace](http://localhost:3000/operator), [the recorded examples](http://localhost:3000/investigations), [the usage guide](http://localhost:3000/guide), or [API readiness](http://localhost:8080/ready). Both primary workspace workflows (**Audit an application** across 6 deterministic rules and **Verify a report** with `Supported` / `Contradicted` / `Insufficient evidence` verdicts) run completely offline inside the non-root `static-scanner` service without external model or cloud keys. Reports support finding triage with optimistic concurrency, same-project revision comparison, JSON/Markdown/PDF exports, immutable redacted sharing links, private Q&A, and workspace data export/deletion.
+Open [the workspace](http://localhost:3000/workspace), [the recorded examples](http://localhost:3000/examples), [the usage guide](http://localhost:3000/guide), or [API readiness](http://localhost:8080/ready). Both primary workspace workflows (**Audit an application** across 6 deterministic rules and **Verify a report** with `Supported` / `Contradicted` / `Insufficient evidence` verdicts) run completely offline inside the non-root `static-scanner` service without external model or cloud keys. Reports support finding triage with optimistic concurrency, same-project revision comparison, JSON/Markdown/PDF exports, immutable redacted sharing links, private Q&A, and workspace data export/deletion.
 
 The [workspace release guide](docs/WORKSPACE_RELEASE.md) covers provider registration, supported rules, model privacy, retention, backups and rollback.
 
@@ -212,7 +212,7 @@ python3 scripts/validate_reports.py --live
 ## Repository Map
 
 ```text
-frontend/            Next.js 16 Web UI: Landing page, evidence explorer, and /operator workspace
+frontend/            Next.js 16 Web UI: Landing page, evidence explorer, and /workspace
 api/                 Flask REST control plane, rate-limiting security guards, and PostgreSQL repository
 core/                Bounded agent loop, tool schemas, Celesto microVM adapter, and report generator
 guest/               Fixed containment helpers mounted into the Celesto guest

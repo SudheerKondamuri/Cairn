@@ -202,8 +202,8 @@ def create_app(
         public = {key: value for key, value in investigation.items() if key != "source_path"}
         return public, 200
 
-    from .web_api import register_web
-    register_web(app)
+    from .workspace_api import register_workspace_api
+    register_workspace_api(app)
     return app
 
 

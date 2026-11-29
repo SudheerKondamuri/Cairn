@@ -8,6 +8,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/operator/:path*"],
+  matcher: ["/workspace/:path*"],
 };
 

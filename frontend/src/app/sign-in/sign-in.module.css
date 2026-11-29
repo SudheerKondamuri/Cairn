@@ -1,0 +1,275 @@
+.page {
+  --app-text: #101918;
+  --app-muted: #465652;
+  --app-line: #a2afac;
+  --app-surface: #f8faf9;
+  --rule: #bec9c6;
+  --edge: clamp(20px, 3.8vw, 60px);
+  color-scheme: light;
+  background: #e4eae9;
+  color: var(--app-text);
+  font:
+    400 15px/1.55 var(--font-body),
+    sans-serif;
+  padding-inline: clamp(12px, 1.2vw, 18px);
+}
+.page :focus-visible {
+  outline: 2px solid #166e60;
+  outline-offset: 4px;
+}
+.frame {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  border-inline: 1px solid var(--rule);
+}
+.header,
+.footer {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding-inline: var(--edge);
+}
+.header {
+  min-height: 80px;
+  border-bottom: 1px solid var(--rule);
+}
+.header::after,
+.footer::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  width: 5px;
+  height: 5px;
+  background: var(--app-text);
+}
+.header::after {
+  bottom: -3px;
+}
+.footer::before {
+  top: -3px;
+}
+.header nav {
+  display: flex;
+  gap: clamp(18px, 3vw, 36px);
+}
+.header a,
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.header nav a:hover,
+.footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.header :global(.wordmark) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font:
+    600 24px/1 var(--font-display),
+    sans-serif;
+  letter-spacing: -0.03em;
+  color: var(--app-text);
+}
+.header :global(.wordmark) svg {
+  width: 22px;
+}
+.main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+}
+.main:focus {
+  outline: 0;
+}
+.panel {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: clamp(38px, 5vh, 70px) var(--edge);
+  background: #f4f7f6;
+}
+.page .formCard {
+  display: block;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  width: min(100%, 408px);
+}
+.formCard h1 {
+  margin: 0;
+  font:
+    500 clamp(38px, 3.4vw, 55px)/1.05 var(--font-display),
+    sans-serif;
+  letter-spacing: -0.035em;
+}
+.subtitle {
+  color: var(--app-muted);
+  margin: 12px 0 30px;
+}
+.providers {
+  display: grid;
+  gap: 8px;
+}
+.providers a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
+  padding: 9px 14px;
+  border-radius: 6px;
+  font:
+    600 14px/1.5 var(--font-body),
+    sans-serif;
+  color: var(--app-text);
+}
+.providers a:hover {
+  border-color: var(--app-text);
+}
+.providerNote {
+  border-top: 1px solid var(--rule);
+  margin-top: 23px;
+  padding-top: 15px;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 12px;
+  font-size: 13px;
+  color: var(--app-muted);
+}
+.divider::before,
+.divider::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--rule);
+}
+.tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 16px;
+}
+.tabs button {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin: 0 0 -1px;
+  padding: 7px 0 9px;
+  color: var(--app-muted);
+  font-weight: 560;
+}
+.tabs button[aria-selected="true"] {
+  border-color: #166e60;
+  color: var(--app-text);
+}
+.page :global(.auth-input-wrap):focus-within {
+  border-color: #166e60;
+  outline: 1px solid #166e60;
+}
+.page input {
+  color: var(--app-text);
+  min-width: 0;
+  font: inherit;
+}
+.page :global(.auth-submit) {
+  background: #123b31;
+  border: 0;
+  border-radius: 7px;
+  color: #f1fff7;
+  min-height: 48px;
+  font:
+    600 14px var(--font-body),
+    sans-serif;
+  cursor: pointer;
+}
+.page :global(.auth-submit):hover {
+  background: #263a35;
+}
+.page :global(.inline-alert) {
+  margin-block: 12px;
+}
+.art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 50px 35px 105px;
+  overflow: hidden;
+  background-color: #102724;
+  background-image:
+    repeating-linear-gradient(30deg, transparent 0 47px, #b5efd40c 47px 48px),
+    repeating-linear-gradient(150deg, transparent 0 47px, #b5efd40c 47px 48px);
+}
+.art img {
+  display: block;
+  width: min(75%, 350px);
+  height: auto;
+}
+.guideLink {
+  position: absolute;
+  inset: auto var(--edge) 26px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid #547168;
+  min-height: 46px;
+  padding-top: 10px;
+  font-size: 14px;
+  color: #c0eed5;
+}
+.guideLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.page .guideLink:focus-visible {
+  outline-color: #acf2d0;
+}
+.footer {
+  min-height: 58px;
+  border-top: 1px solid var(--rule);
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  top: 8px;
+  left: 20px;
+  z-index: 4;
+  padding: 10px;
+  background: white;
+}
+@media (max-width: 740px) {
+  .main {
+    grid-template-columns: 1fr;
+  }
+  .art {
+    display: none;
+  }
+  .panel {
+    padding: 36px clamp(18px, 6vw, 42px);
+  }
+  .header {
+    min-height: 64px;
+  }
+  .footer {
+    min-height: 54px;
+  }
+}

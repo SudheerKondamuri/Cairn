@@ -27,7 +27,7 @@ type Admin = {
 };
 export function AdminConsole() {
   const { data, error, reload } = useRemote<Admin>(
-    "/api/operator/admin",
+    "/api/workspace/admin",
     15000,
   );
   const [message, setMessage] = useState(""),
@@ -35,7 +35,7 @@ export function AdminConsole() {
   async function update(body: object) {
     setBusy(true);
     try {
-      const r = await fetch("/api/operator/admin", {
+      const r = await fetch("/api/workspace/admin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

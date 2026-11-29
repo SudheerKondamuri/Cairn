@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from api.allowances import AdmissionDenied
-from api.web_store import WebStore
+from api.workspace_store import WorkspaceStore
 from core.advisory import enrich_audit_with_advisories
 from core.bundles import MAX_ARCHIVE_COMPRESSED_BYTES, archive_file_sha256, validate_source_archive
 from core.claim_review import evaluate_claim_from_audit
@@ -121,7 +121,7 @@ def run_container_scanner(
 
 
 def process_audit_once(
-    store: WebStore,
+    store: WorkspaceStore,
     *,
     upload_root: Path,
     scanner_input_dir: Path,
@@ -285,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     dsn = os.getenv("DATABASE_URL")
     if not dsn:
         raise RuntimeError("DATABASE_URL is required for audit worker.")
-    store = WebStore(dsn)
+    store = WorkspaceStore(dsn)
     while True:
         did = process_audit_once(
             store,

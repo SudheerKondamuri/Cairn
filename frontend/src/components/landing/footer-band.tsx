@@ -1,125 +1,74 @@
 import Link from "next/link";
+import { ArrowUp, ArrowUpRight } from "lucide-react";
 import { Wordmark } from "@/components/brand";
 import s from "./sections.module.css";
 
+const directory = [
+  {
+    title: "Workspace",
+    links: [
+      ["Verify a finding", "/workspace/verifications/new"],
+      ["Audit a repository", "/workspace/audits/new"],
+      ["Open workspace", "/workspace"],
+      ["Activity log", "/workspace/activity"],
+    ],
+  },
+  {
+    title: "Examples",
+    links: [
+      ["Original finding", "/examples/northstar-vulnerable"],
+      ["After the fix", "/examples/northstar-patched"],
+      ["All recorded runs", "/examples"],
+    ],
+  },
+  {
+    title: "Reference",
+    links: [
+      ["Using Cairn", "/guide"],
+      ["Data use & privacy", "/privacy"],
+      ["GitHub", "https://github.com/SudheerKondamuri/Cairn"],
+    ],
+  },
+] as const;
+
 export function FooterBand() {
   return (
-    <footer className={s.bandFooter}>
+    <footer id="site-footer" className={s.bandFooter}>
       <div className={s.footerRail}>
-        {/* Small architectural corner-bracket accents (permitted in footer only) */}
-        <span className={s.footerCornerTL} aria-hidden="true" />
-        <span className={s.footerCornerTR} aria-hidden="true" />
-        <span className={s.footerCornerBL} aria-hidden="true" />
-        <span className={s.footerCornerBR} aria-hidden="true" />
-
-        <div className={s.footerInner}>
-          <div className={s.footerTop}>
-            <div className={s.footerBrandCol}>
-              <Link
-                href="/"
-                aria-label="Cairn home"
-                className={s.footerBrandLink}
-              >
-                <Wordmark />
-              </Link>
-              <p className={s.footerTagline}>
-                Isolated exploit verification and repository audits inside
-                Firecracker microVMs.
-              </p>
-            </div>
-
-            <nav
-              className={s.footerColumns}
-              aria-label="Footer navigation"
-            >
-              <div className={s.footerCol}>
-                <h3 className={s.footerColHeading}>Workflows</h3>
-                <ul className={s.footerList}>
-                  <li>
-                    <Link
-                      href="/operator/investigations/new"
-                      className={s.footerLink}
-                    >
-                      Verify a finding
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/operator/audits/new" className={s.footerLink}>
-                      Audit a repository
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/operator" className={s.footerLink}>
-                      Open workspace
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/operator/activity" className={s.footerLink}>
-                      Activity log
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-
-              <div className={s.footerCol}>
-                <h3 className={s.footerColHeading}>Examples</h3>
-                <ul className={s.footerList}>
-                  <li>
-                    <Link
-                      href="/investigations/northstar-vulnerable"
-                      className={s.footerLink}
-                    >
-                      Northstar vulnerable
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="/investigations/northstar-patched"
-                      className={s.footerLink}
-                    >
-                      Northstar patched
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/investigations" className={s.footerLink}>
-                      All recorded runs
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-
-              <div className={s.footerCol}>
-                <h3 className={s.footerColHeading}>Reference</h3>
-                <ul className={s.footerList}>
-                  <li>
-                    <Link href="/guide" className={s.footerLink}>
-                      Using Cairn
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/privacy" className={s.footerLink}>
-                      Data use &amp; privacy
-                    </Link>
-                  </li>
-                  <li>
-                    <a
-                      href="https://github.com/SudheerKondamuri/Cairn"
-                      target="_blank"
-                      rel="noreferrer"
-                      className={s.footerLink}
-                    >
-                      GitHub
-                    </a>
-                  </li>
-                </ul>
-              </div>
-            </nav>
+        <div className={s.footerBody}>
+          <div className={s.signature}>
+            <Link href="/" aria-label="Cairn home">
+              <Wordmark />
+            </Link>
+            <p>Code audits and security claim verification.</p>
           </div>
-
-          <div className={s.footerBottom}>
-            <span className={s.footerCopy}>© Cairn</span>
-            <code className={s.footerRuntime}>FIRECRACKER KVM · EGRESS: OFF</code>
-          </div>
+          <nav aria-label="Footer navigation" className={s.footerDirectory}>
+            {directory.map(({ title, links }) => (
+              <div className={s.directoryRow} key={title}>
+                <h2>{title}</h2>
+                <ul>
+                  {links.map(([label, href]) => (
+                    <li key={href}>
+                      {href.startsWith("https:") ? (
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {label}
+                          <ArrowUpRight size={15} aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <Link href={href}>{label}</Link>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        </div>
+        <div className={s.footerBase}>
+          <span>© Cairn</span>
+          <a href="#cairn-home">
+            Back to top <ArrowUp size={15} aria-hidden="true" />
+          </a>
         </div>
       </div>
     </footer>

@@ -1,11 +1,7 @@
+import Image from "next/image";
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  Bricolage_Grotesque,
-  IBM_Plex_Mono,
-  Manrope,
-  Plus_Jakarta_Sans,
-} from "next/font/google";
+import { display, body, mono, grotesk } from "@/lib/public-fonts";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { Wordmark } from "@/components/brand";
 import { TrustStrip } from "@/components/landing/trust-strip";
@@ -19,36 +15,8 @@ import { FooterBand } from "@/components/landing/footer-band";
 import s from "@/components/landing/hero.module.css";
 import sec from "@/components/landing/sections.module.css";
 
-const display = Bricolage_Grotesque({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-const body = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-body",
-  display: "swap",
-});
-
-const mono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-mono",
-  display: "swap",
-});
-
-const grotesk = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-grotesk",
-  display: "swap",
-});
-
 const description =
-  "Isolated exploit verification and repository audits inside hardware-isolated Firecracker microVMs.";
+  "Review security claims and audit code snapshots with evidence tied to the revision checked.";
 
 export const metadata: Metadata = {
   title: "Cairn — Verify Security Claims",
@@ -66,7 +34,7 @@ export default function Home() {
       className={`${display.variable} ${body.variable} ${mono.variable} ${grotesk.variable}`}
     >
       {/* =================================================================
-          LOCKED HERO FOUNDATION (DO NOT MODIFY)
+          HERO
           ================================================================= */}
       <div className={s.viewport}>
         <a className={s.skipLink} href="#main">
@@ -86,22 +54,22 @@ export default function Home() {
           {/* Clean minimal top navigation */}
           <header className={s.header}>
             <div className={s.headerInner}>
-              <Link href="/" aria-label="Cairn home" className={s.brandLink}>
+              <Link id="cairn-home" href="/" aria-label="Cairn home" className={s.brandLink}>
                 <Wordmark />
               </Link>
 
               <div className={s.navGroup}>
                 <nav className={s.navLinks} aria-label="Primary navigation">
                   <Link
-                    href="/operator/investigations/new"
+                    href="/workspace/verifications/new"
                     className={s.navLink}
                   >
                     Verify
                   </Link>
-                  <Link href="/operator/audits/new" className={s.navLink}>
+                  <Link href="/workspace/audits/new" className={s.navLink}>
                     Audit
                   </Link>
-                  <Link href="/investigations" className={s.navLink}>
+                  <Link href="/examples" className={s.navLink}>
                     Examples
                   </Link>
                   <Link href="/guide" className={s.navLink}>
@@ -111,7 +79,7 @@ export default function Home() {
 
                 <span className={s.navDivider} aria-hidden="true" />
 
-                <Link href="/operator" className={s.navWorkspace}>
+                <Link href="/workspace" className={s.navWorkspace}>
                   <span className={s.navWorkspaceDot} aria-hidden="true" />
                   <span>Open workspace</span>
                   <ArrowUpRight
@@ -153,15 +121,14 @@ export default function Home() {
                 <h1 className={s.heroTitle}>Verify Security Claims</h1>
 
                 <p className={s.heroLead}>
-                  Test reported vulnerabilities and audit source snapshots
-                  inside air-gapped Firecracker microVMs. Cairn confirms
-                  exploitability from outside the sandbox and delivers a
-                  reproducible proof bundle.
+                  Review a reported finding or audit a source snapshot. See
+                  which revision was checked, what the evidence supports, and
+                  where the results leave gaps.
                 </p>
 
                 <div className={s.heroActions}>
                   <Link
-                    href="/operator/investigations/new"
+                    href="/workspace/verifications/new"
                     className={s.btnPrimary}
                   >
                     <span>Verify a finding</span>
@@ -173,7 +140,7 @@ export default function Home() {
                     />
                   </Link>
 
-                  <Link href="/operator/audits/new" className={s.btnSecondary}>
+                  <Link href="/workspace/audits/new" className={s.btnSecondary}>
                     <span>Audit a repository</span>
                     <ArrowRight
                       size={15}
@@ -186,10 +153,14 @@ export default function Home() {
               </div>
 
               <div className={s.heroArtwork}>
-                <img
+                <Image
                   src="/art/cairn-isolation-stack.png"
                   alt="Isometric cutaway of a three-tier Firecracker microVM isolation stack: dark host hardware base, sealed glass code-execution chamber on ceramic isolation standoffs, and an overhead optical verification cap producing a verified proof tile"
                   className={s.heroArtworkImg}
+                  width={588}
+                  height={824}
+                  sizes="(max-width: 760px) 85vw, 40vw"
+                  fetchPriority="high"
                   referrerPolicy="no-referrer"
                 />
               </div>

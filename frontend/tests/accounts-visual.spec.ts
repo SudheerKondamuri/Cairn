@@ -6,10 +6,10 @@ test("new account screens render at desktop and phone sizes",async({page},info)=
  await mkdir("../.impeccable/review/accounts",{recursive:true});
  for(const width of [1440,390]){
   await page.context().clearCookies();await page.setViewportSize({width,height:1000});
-  await page.goto("/operator/sign-in");await page.evaluate(()=>document.fonts.ready);
+  await page.goto("/sign-in");await page.evaluate(()=>document.fonts.ready);
   await page.screenshot({path:`../.impeccable/review/accounts/signin-${width}.png`,fullPage:true});
   await login(page,"browser-admin");
-  for(const [name,path] of [["workspace","/operator"],["source","/operator/investigations/new"],["admin","/operator/admin"]]){
+  for(const [name,path] of [["workspace","/workspace"],["source","/workspace/verifications/new"],["admin","/workspace/admin"]]){
    await page.goto(path);
    if(name==="workspace")await expect(page.locator(".allowance-strip strong")).toContainText("investigations available");
    if(name==="admin")await expect(page.getByRole("heading",{name:"Trial operations."})).toBeVisible();

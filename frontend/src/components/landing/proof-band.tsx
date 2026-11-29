@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import s from "./sections.module.css";
@@ -17,9 +18,12 @@ export function ProofBand() {
           <div className={s.proofGrid}>
             <div className={s.proofArtColumn}>
               <div className={s.proofArtStage}>
-                <img
+                <Image
                   src="/art/proof-verified.png"
                   alt="Isometric sealed containment cube locked in a confirmed verified state, with a recessed matte emerald-teal verification crystal set into the brushed-aluminum top deck above the enclosed dark silicon core"
+                  width={766}
+                  height={875}
+                  sizes="(max-width: 760px) 80vw, 42vw"
                   className={s.proofArtImg}
                   referrerPolicy="no-referrer"
                 />
@@ -48,7 +52,7 @@ export function ProofBand() {
 
               <div className={s.proofLinkWrap}>
                 <Link
-                  href="/investigations/northstar-vulnerable"
+                  href="/examples/northstar-vulnerable"
                   className={s.proofExampleLink}
                 >
                   <span>Inspect recorded example</span>

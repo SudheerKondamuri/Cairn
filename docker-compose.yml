@@ -28,7 +28,7 @@ services:
       LLM_MODEL: ${LLM_MODEL:-replace-with-a-model-name}
       CAIRN_ACCESS_MODE: ${CAIRN_ACCESS_MODE:-hosted}
       CAIRN_PASSWORD_AUTH: ${CAIRN_PASSWORD_AUTH:-true}
-      CAIRN_API_KEY: ${CAIRN_API_KEY:-}
+      CAIRN_API_KEY: ${CAIRN_API_KEY:?Set CAIRN_API_KEY in your private environment file}
       CAIRN_INVITED_IDENTITIES: ${CAIRN_INVITED_IDENTITIES:-}
       CAIRN_CHAT_BASE_URL: ${CAIRN_CHAT_BASE_URL:-}
       CAIRN_CHAT_MODEL: ${CAIRN_CHAT_MODEL:-}
@@ -69,7 +69,7 @@ services:
       CAIRN_PASSWORD_AUTH: ${CAIRN_PASSWORD_AUTH:-true}
       CAIRN_APP_ORIGIN: ${CAIRN_APP_ORIGIN:-http://localhost:3000}
       CAIRN_API_URL: http://api:8080
-      CAIRN_API_KEY: ${CAIRN_API_KEY:-}
+      CAIRN_API_KEY: ${CAIRN_API_KEY:?Set CAIRN_API_KEY in your private environment file}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}

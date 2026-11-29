@@ -10,7 +10,7 @@ import {
   type AuditFinding,
 } from "@/lib/reports";
 import { stripInlineTicks } from "./code-prose";
-import type { HistoryRow } from "./operator-dashboard";
+import type { HistoryRow } from "./workspace-dashboard";
 
 type EvidenceMode = "source_check" | "saved_finding" | "github_checks";
 
@@ -113,7 +113,7 @@ export function ClaimReviewIntake({
 
   useEffect(() => {
     let active = true;
-    fetch("/api/operator/investigations?workflow=audit&status=completed", {
+    fetch("/api/workspace/activity?workflow=audit&status=completed", {
       cache: "no-store",
     })
       .then(async (res) => {
@@ -139,7 +139,7 @@ export function ClaimReviewIntake({
   useEffect(() => {
     if (!validSelectedAuditId) return;
     let active = true;
-    fetch(`/api/operator/investigations/${encodeURIComponent(validSelectedAuditId)}`, {
+    fetch(`/api/workspace/investigations/${encodeURIComponent(validSelectedAuditId)}`, {
       cache: "no-store",
     })
       .then(async (res) => {
@@ -304,7 +304,7 @@ export function ClaimReviewIntake({
         form.set("path", targetPath.trim());
         form.set("source", archiveFile, archiveFile.name);
 
-        const res = await fetch("/api/operator/claim-reviews", {
+        const res = await fetch("/api/workspace/claim-reviews", {
           method: "POST",
           headers: { "Idempotency-Key": key },
           body: form,
@@ -315,7 +315,7 @@ export function ClaimReviewIntake({
           return;
         }
         resetKey();
-        router.push(`/operator/investigations/${encodeURIComponent(body.investigation_id)}`);
+        router.push(`/workspace/verifications/${encodeURIComponent(body.investigation_id)}`);
       } catch {
         setError("Unable to reach verification service. Your draft text is preserved.");
       } finally {
@@ -331,7 +331,7 @@ export function ClaimReviewIntake({
       }
       setBusy(true);
       try {
-        const res = await fetch("/api/operator/claim-reviews", {
+        const res = await fetch("/api/workspace/claim-reviews", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -351,7 +351,7 @@ export function ClaimReviewIntake({
           return;
         }
         resetKey();
-        router.push(`/operator/investigations/${encodeURIComponent(body.investigation_id)}`);
+        router.push(`/workspace/verifications/${encodeURIComponent(body.investigation_id)}`);
       } catch {
         setError("Unable to reach verification service.");
       } finally {
@@ -378,7 +378,7 @@ export function ClaimReviewIntake({
           }),
         });
       } else {
-        res = await fetch("/api/operator/claim-reviews", {
+        res = await fetch("/api/workspace/claim-reviews", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -401,7 +401,7 @@ export function ClaimReviewIntake({
         return;
       }
       resetKey();
-      router.push(`/operator/investigations/${encodeURIComponent(body.investigation_id)}`);
+      router.push(`/workspace/verifications/${encodeURIComponent(body.investigation_id)}`);
     } catch {
       setError("Unable to submit GitHub check evidence.");
     } finally {
@@ -651,7 +651,7 @@ export function ClaimReviewIntake({
                     </strong>
                     <p>{selectedFinding.observation}</p>
                     <Link
-                      href={`/operator/audits/${encodeURIComponent(selectedAuditId)}?finding=${encodeURIComponent(selectedFinding.id)}`}
+                      href={`/workspace/audits/${encodeURIComponent(selectedAuditId)}?finding=${encodeURIComponent(selectedFinding.id)}`}
                     >
                       <Link2 size={14} aria-hidden="true" /> Open finding in audit report
                     </Link>

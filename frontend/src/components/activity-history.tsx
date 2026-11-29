@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Inbox, RefreshCw, Search } from "lucide-react";
 import { useRemote } from "@/lib/use-remote";
 import { formatDate, verdictLabel } from "@/lib/reports";
-import type { HistoryRow } from "./operator-dashboard";
+import type { HistoryRow } from "./workspace-dashboard";
 
 function workflowType(row: HistoryRow): "audit" | "verification" {
   if (row.runtime === "audit" || row.subject_type === "application_audit") {
@@ -22,8 +22,8 @@ function workflowLabel(row: HistoryRow): string {
 
 function detailHref(row: HistoryRow): string {
   return workflowType(row) === "audit"
-    ? `/operator/audits/${row.investigation_id}`
-    : `/operator/investigations/${row.investigation_id}`;
+    ? `/workspace/audits/${row.investigation_id}`
+    : `/workspace/verifications/${row.investigation_id}`;
 }
 
 function ActivityInner({
@@ -79,7 +79,7 @@ function ActivityInner({
   const { data, error, loading, updated, reload } = useRemote<{
     items: HistoryRow[];
     next_cursor: string | null;
-  }>(`/api/operator/investigations?${apiParams}`);
+  }>(`/api/workspace/activity?${apiParams}`);
 
   const visibleItems = (data?.items || []).filter((row) => {
     if (!workflowParam) return true;
@@ -98,13 +98,13 @@ function ActivityInner({
         <div className="entry-actions">
           <Link
             className={lockedWorkflow === "audit" ? "subtle-button" : "button primary-button"}
-            href="/operator/investigations/new"
+            href="/workspace/verifications/new"
           >
             Verify a report
           </Link>
           <Link
             className={lockedWorkflow === "audit" ? "button primary-button" : "subtle-button"}
-            href="/operator/audits/new"
+            href="/workspace/audits/new"
           >
             Audit an application
           </Link>
@@ -311,12 +311,12 @@ function ActivityInner({
             </p>
             <div className="entry-actions">
               <Link
-                href="/operator/investigations/new"
+                href="/workspace/verifications/new"
                 className="button primary-button"
               >
                 Verify a report
               </Link>
-              <Link href="/investigations" className="subtle-button">
+              <Link href="/examples" className="subtle-button">
                 Browse recorded examples
               </Link>
             </div>

@@ -80,8 +80,8 @@ export function defaultCapabilitiesFromEnv(): Capabilities {
   };
 }
 
-export function sanitizeReturnTo(value: string | null | undefined): string {
-  if (!value) return "/operator";
+export function sanitizeReturnTo(value: unknown): string {
+  if (typeof value !== "string") return "/workspace";
   const trimmed = value.trim();
   if (
     trimmed.length > 512 ||
@@ -90,20 +90,26 @@ export function sanitizeReturnTo(value: string | null | undefined): string {
     trimmed.includes("\\") ||
     trimmed.includes("@")
   ) {
-    return "/operator";
+    return "/workspace";
   }
   try {
     const parsed = new URL(trimmed, "https://cairn.invalid");
-    if (
-      parsed.origin !== "https://cairn.invalid" ||
-      !parsed.pathname.startsWith("/operator") ||
-      parsed.pathname === "/operator/sign-in"
-    ) {
-      return "/operator";
+    if (parsed.origin !== "https://cairn.invalid") {
+      return "/workspace";
     }
-    return parsed.pathname + parsed.search;
+    const pathname = parsed.pathname
+      .replace(/^\/operator\/investigations(?=\/|$)/, "/workspace/verifications")
+      .replace(/^\/operator(?=\/|$)/, "/workspace");
+    if (
+      (pathname !== "/workspace" && !pathname.startsWith("/workspace/")) ||
+      pathname === "/workspace/sign-in" ||
+      pathname === "/workspace/sign-in/"
+    ) {
+      return "/workspace";
+    }
+    return pathname + parsed.search;
   } catch {
-    return "/operator";
+    return "/workspace";
   }
 }
 export function configuredProviders() {
@@ -152,7 +158,7 @@ export const currentAccount = cache(async (): Promise<Account | null> => {
       headers["X-Cairn-API-Key"] = process.env.CAIRN_API_KEY;
     }
     const response = await fetch(
-      new URL("/api/web/me", process.env.CAIRN_API_URL),
+      new URL("/api/web/account", process.env.CAIRN_API_URL),
       {
         headers,
         redirect: "error",

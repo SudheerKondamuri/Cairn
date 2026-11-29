@@ -30,14 +30,14 @@ export function ThemeToggle() {
   );
 }
 export function AccountControls() {
-  const { data, error, reload } = useRemote<Account>("/api/operator/me", 15000);
+  const { data, error, reload } = useRemote<Account>("/api/workspace/account", 15000);
   const [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const isLocal = !!(data?.local || data?.allowance?.unlimited);
   async function request() {
     setBusy(true);
     try {
-      const r = await fetch("/api/operator/allowance-request", {
+      const r = await fetch("/api/workspace/account/allowance-requests", {
         method: "POST",
       });
       if (!r.ok) throw new Error();
@@ -80,7 +80,7 @@ export function AccountControls() {
       </div>
       <div className="allowance-actions">
         {data?.admin && (
-          <Link className="subtle-button" href="/operator/admin">
+          <Link className="subtle-button" href="/workspace/admin">
             Administration
           </Link>
         )}

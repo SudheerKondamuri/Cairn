@@ -77,13 +77,16 @@ test("OAuth state rejects cookie modification and stale callbacks", () => {
   process.env.CAIRN_API_KEY="private-state-test";
   const clock=Date.now;
   try {
-    const cookie=saveState("github","nonce","verifier","bound-session","/operator/settings");
+    const cookie=saveState("github","nonce","verifier","bound-session","/workspace/settings");
     expect(readState(cookie).binding).toBe("bound-session");
-    expect(readState(cookie).returnTo).toBe("/operator/settings");
-    expect(sanitizeReturnTo("https://evil.example/steal")).toBe("/operator");
-    expect(sanitizeReturnTo("//evil.example")).toBe("/operator");
-    expect(sanitizeReturnTo("/operator/sign-in?error=1")).toBe("/operator");
-    expect(sanitizeReturnTo("/operator/audits/new")).toBe("/operator/audits/new");
+    expect(readState(cookie).returnTo).toBe("/workspace/settings");
+    expect(sanitizeReturnTo("https://evil.example/steal")).toBe("/workspace");
+    expect(sanitizeReturnTo("//evil.example")).toBe("/workspace");
+    expect(sanitizeReturnTo("/sign-in?error=1")).toBe("/workspace");
+    expect(sanitizeReturnTo("/workspace/audits/new")).toBe("/workspace/audits/new");
+    expect(sanitizeReturnTo("/operator/investigations?status=completed")).toBe("/workspace/verifications?status=completed");
+    expect(sanitizeReturnTo("/operator/sign-in")).toBe("/workspace");
+    expect(sanitizeReturnTo("/workspaces")).toBe("/workspace");
     const [,signature]=cookie.split(".");
     const forged=Buffer.from(JSON.stringify({...readState(cookie),binding:null})).toString("base64url");
     expect(()=>readState(forged+"."+signature)).toThrow();

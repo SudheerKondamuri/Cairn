@@ -143,7 +143,7 @@ export function WorkflowShowcase() {
         </div>
 
         <Link
-          href="/operator/investigations/new"
+          href="/workspace/verifications/new"
           className={s.workflowActionLink}
         >
           <span>Start a finding verification</span>
@@ -274,7 +274,7 @@ export function WorkflowShowcase() {
           </dl>
         </div>
 
-        <Link href="/operator/audits/new" className={s.workflowActionLink}>
+        <Link href="/workspace/audits/new" className={s.workflowActionLink}>
           <span>Start a repository audit</span>
           <ArrowRight size={15} aria-hidden="true" />
         </Link>

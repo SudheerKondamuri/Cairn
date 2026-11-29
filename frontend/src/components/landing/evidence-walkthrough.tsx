@@ -206,7 +206,7 @@ export function EvidenceWalkthrough({
               <strong>Next step:</strong> {activeCase.nextAction}
             </p>
             <Link
-              href={`/investigations/${activeCase.slug}`}
+              href={`/examples/${activeCase.slug}`}
               className={s.dossierReportLink}
             >
               <span>Open full recorded report</span>

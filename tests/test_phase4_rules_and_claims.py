@@ -154,7 +154,7 @@ def test_advisory_cache_offline_catalog_consent_and_outage_resilience(tmp_path):
             "UPLOAD_ROOT": str(tmp_path / "uploads"),
         }
     )
-    store = app.extensions["web_store"]
+    store = app.extensions["workspace_store"]
     client = app.test_client()
     svc = {"X-Cairn-API-Key": "phase4-key"}
     tok = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "adv-tester"}).json["token"]
@@ -369,7 +369,7 @@ def test_claim_reviews_api_modes_worker_and_isolation(tmp_path):
         }
     )
     client = app.test_client()
-    store = app.extensions["web_store"]
+    store = app.extensions["workspace_store"]
     svc = {"X-Cairn-API-Key": "phase4-key"}
     tok_a = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "user-a"}).json["token"]
     tok_b = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "user-b"}).json["token"]

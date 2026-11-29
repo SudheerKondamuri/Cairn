@@ -55,7 +55,7 @@ export function WorkflowFrame() {
           </p>
           <div className={s.workflowActionRow}>
             <Link
-              href="/operator/investigations/new"
+              href="/workspace/verifications/new"
               className={s.pillCtaDark}
             >
               <span>Verify a finding</span>
@@ -114,7 +114,7 @@ export function WorkflowFrame() {
             rules with line-cited findings and explicit coverage gaps.
           </p>
           <div className={s.workflowActionRow}>
-            <Link href="/operator/audits/new" className={s.pillCtaDark}>
+            <Link href="/workspace/audits/new" className={s.pillCtaDark}>
               <span>Audit a repository</span>
               <ArrowRight
                 size={15}

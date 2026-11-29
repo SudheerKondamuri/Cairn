@@ -14,7 +14,7 @@ export function ReportView({
   report,
   title,
   download,
-  back = "/investigations",
+  back = "/examples",
   recorded = true,
 }: {
   report: Report;

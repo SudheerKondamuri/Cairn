@@ -98,7 +98,7 @@ export function AuditIntake({
         form.set("rule_profile", "v1");
         if (osvConsent) form.set("osv_consent", "1");
 
-        const res = await fetch("/api/operator/audits", {
+        const res = await fetch("/api/workspace/audits", {
           method: "POST",
           headers: { "Idempotency-Key": key },
           body: form,
@@ -109,7 +109,7 @@ export function AuditIntake({
           return;
         }
         resetKey();
-        router.push(`/operator/audits/${encodeURIComponent(body.investigation_id)}`);
+        router.push(`/workspace/audits/${encodeURIComponent(body.investigation_id)}`);
       } catch {
         setError("Audit request failed to reach the server. You can retry with the same inputs.");
       } finally {
@@ -143,7 +143,7 @@ export function AuditIntake({
         return;
       }
       resetKey();
-      router.push(`/operator/audits/${encodeURIComponent(body.investigation_id)}`);
+      router.push(`/workspace/audits/${encodeURIComponent(body.investigation_id)}`);
     } catch {
       setError("Repository import failed to reach the server. You can retry.");
     } finally {
@@ -168,9 +168,9 @@ export function AuditIntake({
               server (<code>local_scanner: {capabilities.dependencies.local_scanner}</code>
               , <code>cloud_isolation: {capabilities.dependencies.cloud_isolation}</code>
               ). You can still{" "}
-              <Link href="/operator/investigations/new">verify a report claim</Link>{" "}
+              <Link href="/workspace/verifications/new">verify a report claim</Link>{" "}
               or{" "}
-              <Link href="/investigations">inspect recorded examples</Link>.
+              <Link href="/examples">inspect recorded examples</Link>.
             </p>
           </div>
         )}
@@ -248,7 +248,7 @@ export function AuditIntake({
                   <p>
                     No GitHub App installation token is active yet. Manage
                     repository access in{" "}
-                    <Link href="/operator/settings">Settings</Link> or upload an
+                    <Link href="/workspace/settings">Settings</Link> or upload an
                     archive instead.
                   </p>
                 )}
@@ -338,7 +338,7 @@ export function AuditIntake({
             </button>
             <Link
               className="subtle-button"
-              href="/operator/investigations/new"
+              href="/workspace/verifications/new"
             >
               Verify a report instead
             </Link>

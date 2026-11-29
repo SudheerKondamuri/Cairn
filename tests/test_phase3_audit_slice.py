@@ -141,7 +141,7 @@ def test_audit_api_container_scanner_handshake_and_persistence(tmp_path):
         }
     )
     client = app.test_client()
-    store = app.extensions["web_store"]
+    store = app.extensions["workspace_store"]
     tok_b = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "other-user"}).json["token"]
 
     hdr = {**svc, "X-Cairn-Session": tok, "Idempotency-Key": "audit-vuln-key-00001"}

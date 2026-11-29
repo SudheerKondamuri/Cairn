@@ -15,7 +15,7 @@ export function ClaimReviewView({
   review,
   reviewId,
   download,
-  back = "/operator",
+  back = "/workspace",
 }: {
   review: ClaimReview;
   reviewId?: string;
@@ -39,7 +39,7 @@ export function ClaimReviewView({
         {review.originating_finding?.audit_id && (
           <Link
             className="back-link"
-            href={`/operator/audits/${encodeURIComponent(review.originating_finding.audit_id)}?finding=${encodeURIComponent(review.originating_finding.finding_id)}`}
+            href={`/workspace/audits/${encodeURIComponent(review.originating_finding.audit_id)}?finding=${encodeURIComponent(review.originating_finding.finding_id)}`}
           >
             <ArrowLeft size={15} aria-hidden="true" />
             Back to originating audit finding ({review.originating_finding.finding_id})

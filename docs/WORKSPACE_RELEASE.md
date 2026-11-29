@@ -13,7 +13,17 @@ Use Docker Compose and PostgreSQL 16. Copy the example environment to a private 
 | CAIRN_DATA_DIR | Private upload directory dedicated to this instance |
 | WEB_PORT, API_PORT | Unused loopback ports |
 
-Run `docker compose --env-file <private-env> -p cairn-showcase up -d --build`. Open the configured origin and visit `/operator`. Check `/api/health` on the web origin and `/ready` on the API port. The default services are the web UI, API, PostgreSQL and retention maintenance. The Cloud worker is an optional profile. A queued source investigation waits for that worker. The recorded examples, saved report questions and GitHub revision reviews run independently.
+Run `docker compose --env-file <private-env> -p cairn-showcase up -d --build`. Open the configured origin and visit `/workspace`. Check `/api/health` on the web origin and `/ready` on the API port. The default services are the web UI, API, PostgreSQL and retention maintenance. The Cloud worker is an optional profile. A queued source investigation waits for that worker. The recorded examples, saved report questions and GitHub revision reviews run independently.
+
+The canonical signed-in pages are under `/workspace`. Sign-in is at `/sign-in`, and recorded examples are under `/examples`. Existing `/operator` and `/investigations` page links redirect, including their query strings. Browser requests to `/api/operator/*` continue to use the same handlers through an internal rewrite to `/api/workspace/*`. Upgrade the API image before the web image so the new account and activity endpoints are available.
+
+| Purpose | Browser API | Internal API |
+| --- | --- | --- |
+| Current account | `GET /api/workspace/account` | `GET /api/web/account` |
+| Workspace history | `GET /api/workspace/activity` | `GET /api/web/activity` |
+| Request a larger allowance | `POST /api/workspace/account/allowance-requests` | `POST /api/web/account/allowance-requests` |
+
+Backend development and tests install from `api/requirements-dev.txt`. The API container installs the runtime dependencies in `api/requirements.txt`.
 
 Local mode grants administrative access to everyone with network access to the web origin. Keep both published ports on loopback. Use hosted mode and an HTTPS reverse proxy for a shared deployment. A public launch also requires testing both external OAuth flows and provider-side sandbox deletion under the intended account.
 
@@ -23,7 +33,7 @@ Register the exact redirect URLs ending in `/api/auth/google/callback` and `/api
 
 For the repository picker use a GitHub App with user authorization. Configure its slug, client ID and secret, and install it on selected repositories. Grant read-only metadata, contents and checks permissions. Contents permission resolves a branch or tag to a commit. The picker saves the SHA and up to 100 check results. A GitHub user's token is sealed in an HTTP-only cookie bound to their Cairn session. Reconnect if access expires. Revoking the App or its selected repositories changes what a user can fetch. Previously saved evidence remains subject to normal retention.
 
-Set `CAIRN_INVITED_IDENTITIES` to comma-separated provider subjects to restrict new accounts. Empty allows new OAuth accounts. Existing accounts can still sign in. Set `CAIRN_ADMIN_IDENTITIES` separately to grant administration.
+Set `CAIRN_INVITED_IDENTITIES` to comma-separated OAuth provider subjects to restrict new accounts. An invite list allows new accounts through GitHub or Google. Existing accounts can still sign in, including with an existing password. Set `CAIRN_ADMIN_IDENTITIES` separately using `github:<numeric-user-id>` or `google:<subject>`. A password account can link an OAuth identity to qualify.
 
 ## Conversations and data handling
 
@@ -47,7 +57,7 @@ Validate recovery by restoring into a **fresh** database, then check account, in
 
 ## Application audit and claim verification
 
-Report verification (`/operator/investigations/new`, `kind: "claim_review"`, `schema_version: 1`) and application static auditing (`/operator/audits/new`, `kind: "application_audit"`, `schema_version: 1`) are shipped as distinct peer workflows behind server-reported capability flags. Stored jobs route on `job_kind` (`legacy_verification`, `revision_review`, `application_audit`, `claim_review`) with explicit worker `allowed_kinds` allowlists so static audits never route to legacy Celesto execution workers.
+Report verification (`/workspace/verifications/new`, `kind: "claim_review"`, `schema_version: 1`) and application static auditing (`/workspace/audits/new`, `kind: "application_audit"`, `schema_version: 1`) are shipped as distinct peer workflows behind server-reported capability flags. Stored jobs route on `job_kind` (`legacy_verification`, `revision_review`, `application_audit`, `claim_review`) with explicit worker `allowed_kinds` allowlists so static audits never route to legacy Celesto execution workers.
 
 In local Docker Compose deployments, `audit-worker` stages validated archives into `scanner-input` (mounted read-only) for the dedicated non-root `static-scanner` container (`USER 10001:10001`, `network_mode: none`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `pids_limit: 64`, `512m` memory / `1.0` CPU) running deterministic parsers across all six v1 rules (`CFG-ENV-FILE`, `SRC-FLASK-COOKIE`, `SRC-EXPRESS-COOKIE`, `CFG-TLS-VERIFY`, `CFG-KEY-MATERIAL`, `DEP-ADVISORY`). Coordinator-side optional OSV exact-version enrichment uses per-run consent, a 7-day account-scoped cache, and an optional offline catalog while keeping static findings intact if advisory lookup is disabled or interrupted.
 

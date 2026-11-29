@@ -18,12 +18,16 @@
   --muted-on-dark: #8e9ba6;
   --hairline-dark: rgba(242, 245, 247, 0.11);
 
-  --accent-light: #0f8a65;
+  --accent-light: #08714f;
   --accent-dark: #10b981;
 
   --frame-inset: clamp(12px, 1.2vw, 18px);
 
-  font-family: var(--font-body), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family:
+    var(--font-body),
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
@@ -460,21 +464,21 @@
 .containmentInner {
   max-width: 1380px;
   margin: 0 auto;
-  padding: clamp(80px, 9vw, 128px) clamp(24px, 3.6vw, 52px)
-    clamp(72px, 8vw, 112px);
+  padding: clamp(52px, 5.3vw, 82px) clamp(24px, 3.6vw, 52px)
+    clamp(54px, 5.4vw, 88px);
 }
 
 .containmentHeader {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: grid;
+  justify-items: center;
   text-align: center;
-  gap: 14px;
-  margin-bottom: clamp(40px, 5vw, 64px);
+  gap: 12px;
+  margin-bottom: clamp(20px, 2.1vw, 34px);
 }
 
 .containmentHeadline {
   margin: 0;
+  max-width: 36ch;
   font-family: var(--font-display), var(--font-grotesk), sans-serif;
   font-size: clamp(2.15rem, 3.5vw, 3.25rem);
   font-weight: 500;
@@ -486,47 +490,32 @@
 
 .containmentSub {
   margin: 0;
-  font-family: var(--font-body), sans-serif;
   font-size: 16px;
-  font-weight: 400;
   line-height: 1.5;
   color: var(--muted-dark);
   max-width: 58ch;
 }
 
 .containmentStage {
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.containmentArtWrap {
-  width: 100%;
-  max-width: 1120px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(8px, 1.5vw, 20px) clamp(4px, 2vw, 24px)
-    clamp(32px, 4.2vw, 56px);
+  margin: 0 auto;
+  max-width: 1100px;
+  display: grid;
+  justify-items: center;
+  gap: clamp(18px, 2.2vw, 33px);
 }
 
 .containmentArtImg {
   display: block;
-  width: 100%;
-  max-width: 1060px;
+  width: min(100%, 1040px);
   height: auto;
-  object-fit: contain;
   user-select: none;
-  filter: drop-shadow(0 24px 30px rgba(15, 20, 24, 0.13));
+  filter: drop-shadow(0 16px 20px rgba(15, 20, 24, 0.11));
 }
 
 .containmentLegend {
   width: 100%;
-  max-width: 1120px;
   border-top: 1px solid var(--hairline-light);
-  padding-top: 26px;
+  padding-top: 19px;
 }
 
 .containmentStageList {
@@ -535,33 +524,18 @@
   padding: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px clamp(12px, 2.4vw, 35px);
 }
 
 .containmentStageItem {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 2px 24px;
-  border-left: 1px solid var(--hairline-light);
-  color: var(--ink-dark);
-}
-
-.containmentStageItem:first-child {
-  padding-left: 0;
-  border-left: none;
-}
-
-.containmentStageItem:last-child {
-  padding-right: 0;
-}
-
-.containmentStageHighlight {
+  display: grid;
+  align-content: start;
+  gap: 7px;
   color: var(--ink-dark);
 }
 
 .stageTitleRow {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 9px;
 }
@@ -583,8 +557,8 @@
 
 .stageLabelText {
   font-family: var(--font-display), var(--font-grotesk), sans-serif;
-  font-size: 15.5px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 560;
   line-height: 1.25;
   letter-spacing: -0.015em;
   color: var(--ink-dark);
@@ -592,59 +566,37 @@
 
 .stageCaptionText {
   margin: 0;
-  font-family: var(--font-body), sans-serif;
-  font-size: 13.5px;
-  font-weight: 400;
+  padding-left: 14px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--muted-dark);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 780px) {
   .containmentStageList {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 24px;
-  }
-
-  .containmentStageItem {
-    padding: 2px 20px 2px 0;
-    border-left: none;
-  }
-}
-
-@media (max-width: 780px) {
-  .containmentInner {
-    padding: 64px 20px 56px;
-  }
-
-  .containmentHeader {
-    align-items: flex-start;
-    text-align: left;
-    margin-bottom: 32px;
-  }
-
-  .containmentArtWrap {
-    padding: 0 0 28px;
-  }
-
-  .containmentLegend {
-    padding-top: 20px;
+    gap: 19px 24px;
   }
 }
 
 @media (max-width: 560px) {
+  .containmentInner {
+    padding: 44px 20px;
+  }
+
+  .containmentHeader {
+    justify-items: start;
+    text-align: left;
+  }
+
   .containmentStageList {
     grid-template-columns: 1fr;
-    row-gap: 18px;
+    gap: 15px;
   }
 
-  .containmentStageItem {
-    padding: 16px 0 0;
+  .containmentStageItem + .containmentStageItem {
+    padding-top: 14px;
     border-top: 1px solid var(--hairline-light);
-  }
-
-  .containmentStageItem:first-child {
-    padding-top: 0;
-    border-top: none;
   }
 }
 
@@ -1043,7 +995,9 @@
 .wsTableHead,
 .wsTableRow {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(0, 0.78fr) minmax(0, 0.78fr);
+  grid-template-columns:
+    minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(0, 0.78fr)
+    minmax(0, 0.78fr);
   align-items: center;
   gap: 12px;
   padding: 11px 16px;
@@ -1289,16 +1243,8 @@
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(
-      to right,
-      rgba(15, 20, 24, 0.035) 1px,
-      transparent 1px
-    ),
-    linear-gradient(
-      to bottom,
-      rgba(15, 20, 24, 0.035) 1px,
-      transparent 1px
-    );
+    linear-gradient(to right, rgba(15, 20, 24, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 20, 24, 0.035) 1px, transparent 1px);
   background-size: 64px 64px;
   mask-image: radial-gradient(
     ellipse 76% 72% at 50% 50%,
@@ -1426,204 +1372,170 @@
    SECTION 7 — FOOTER (Carbon-obsidian #090C10, small corner-bracket accents)
    ========================================================================== */
 .bandFooter {
-  position: relative;
-  background-color: var(--surface-dark);
-  color: var(--ink-on-dark);
-  padding: clamp(20px, 2.2vw, 28px) 0 clamp(24px, 2.6vw, 32px);
+  --footer-ground: #102724;
+  --footer-ink: #e9f4ef;
+  --footer-line: #49605a;
+  --footer-muted: #b8cbc3;
+  --footer-mark: #acf2d0;
+  background: var(--footer-ground);
+  color: var(--footer-ink);
 }
 
 .footerRail {
-  position: relative;
-  margin: 0 var(--frame-inset);
-  border: 1px solid var(--hairline-dark);
+  margin-inline: var(--frame-inset);
+  padding-inline: clamp(24px, 4.5vw, 80px);
+  border-inline: 1px solid var(--footer-line);
 }
 
-/* Small architectural corner brackets — permitted in footer only */
-.footerCornerTL,
-.footerCornerTR,
-.footerCornerBL,
-.footerCornerBR {
-  position: absolute;
-  width: 11px;
-  height: 11px;
-  pointer-events: none;
-  z-index: 4;
-}
-
-.footerCornerTL {
-  top: -1px;
-  left: -1px;
-  border-top: 1.5px solid var(--accent-dark);
-  border-left: 1.5px solid var(--accent-dark);
-}
-
-.footerCornerTR {
-  top: -1px;
-  right: -1px;
-  border-top: 1.5px solid var(--accent-dark);
-  border-right: 1.5px solid var(--accent-dark);
-}
-
-.footerCornerBL {
-  bottom: -1px;
-  left: -1px;
-  border-bottom: 1.5px solid var(--accent-dark);
-  border-left: 1.5px solid var(--accent-dark);
-}
-
-.footerCornerBR {
-  bottom: -1px;
-  right: -1px;
-  border-bottom: 1.5px solid var(--accent-dark);
-  border-right: 1.5px solid var(--accent-dark);
-}
-
-.footerInner {
-  max-width: 1380px;
-  margin: 0 auto;
-  padding: clamp(52px, 6vw, 76px) clamp(24px, 3.6vw, 52px)
-    clamp(28px, 3.2vw, 38px);
-}
-
-.footerTop {
+.footerBody {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(0, 1.5fr);
-  gap: clamp(36px, 5vw, 80px);
-  padding-bottom: clamp(44px, 5vw, 64px);
-}
-
-.footerBrandCol {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 14px;
-}
-
-.footerBrandLink {
-  display: inline-flex;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: clamp(38px, 6vw, 112px);
   align-items: center;
-  color: var(--ink-on-dark);
-  text-decoration: none;
+  max-width: 1530px;
+  margin-inline: auto;
+  padding-block: clamp(54px, 6.4vw, 106px);
 }
 
-.footerBrandLink :global(.wordmark) {
+.signature {
+  min-width: 0;
+}
+
+.signature > a {
   display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-family: var(--font-display), var(--font-grotesk), sans-serif;
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  color: var(--ink-on-dark);
+  max-width: 100%;
+  color: var(--footer-mark);
 }
 
-.footerBrandLink :global(.wordmark svg) {
-  width: 19px;
-  height: 20px;
+.signature :global(.wordmark) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.09em;
+  color: inherit;
+  font:
+    600 clamp(80px, 9.7vw, 166px)/0.94 var(--font-display),
+    sans-serif;
+  letter-spacing: -0.065em;
 }
 
-.footerTagline {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--muted-on-dark);
-  max-width: 34ch;
+.signature :global(.wordmark svg) {
+  width: 0.65em;
+  height: 0.68em;
 }
 
-.footerColumns {
+/* A ruled lower edge echoes the horizontal cuts in Cairn's mark. */
+.signature :global(.wordmark span) {
+  mask-image:
+    linear-gradient(to bottom, black 0 65%, transparent 93%),
+    repeating-linear-gradient(to bottom, black 0 2px, transparent 2px 4px);
+}
+
+.signature p {
+  margin: clamp(15px, 2vw, 25px) 0 0;
+  color: var(--footer-muted);
+  font-size: clamp(15px, 1.16vw, 19px);
+}
+
+.footerDirectory {
+  border-top: 1px solid var(--footer-line);
+}
+
+.directoryRow {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 28px;
+  grid-template-columns: minmax(88px, 0.55fr) minmax(0, 1.45fr);
+  column-gap: 15px;
+  align-items: baseline;
+  border-bottom: 1px solid var(--footer-line);
+  padding-block: 13px;
 }
 
-.footerCol {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.footerColHeading {
+.directoryRow h2 {
   margin: 0;
-  font-family: var(--font-body), sans-serif;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--ink-on-dark);
+  color: var(--footer-muted);
+  font:
+    500 14px/1.5 var(--font-body),
+    sans-serif;
+  letter-spacing: 0;
 }
 
-.footerList {
+.directoryRow ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 15px;
 }
 
-.footerLink {
-  font-size: 14px;
-  color: var(--muted-on-dark);
-  text-decoration: none;
-  transition: color 150ms ease;
+.directoryRow a,
+.footerBase a {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 36px;
+  font-size: 15px;
+  line-height: 1.4;
 }
 
-.footerLink:hover {
-  color: var(--ink-on-dark);
+.bandFooter a:hover {
+  color: var(--footer-mark);
 }
-
-.footerLink:focus-visible {
-  outline: 2px solid var(--accent-dark);
+.directoryRow a:hover,
+.footerBase a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.bandFooter a:focus-visible {
+  outline: 2px solid var(--footer-mark);
   outline-offset: 3px;
 }
 
-.footerBottom {
-  padding-top: 24px;
-  border-top: 1px solid var(--hairline-dark);
+.footerBase {
+  max-width: 1530px;
+  margin-inline: auto;
+  min-height: 65px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-}
-
-.footerCopy {
+  border-top: 1px solid var(--footer-line);
+  color: var(--footer-muted);
   font-size: 13px;
-  color: var(--muted-on-dark);
+}
+.footerBase a {
+  font-size: 14px;
 }
 
-.footerRuntime {
-  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
-  color: rgba(242, 245, 247, 0.56);
-}
-
-@media (max-width: 820px) {
-  .footerInner {
-    padding: 44px 20px 26px;
-  }
-
-  .footerTop {
+@media (max-width: 960px) {
+  .footerBody {
     grid-template-columns: 1fr;
-    gap: 36px;
-    padding-bottom: 36px;
+    gap: 35px;
   }
-
-  .footerColumns {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 32px;
+  .signature :global(.wordmark) {
+    font-size: clamp(82px, 14vw, 120px);
   }
 }
-
-@media (max-width: 520px) {
-  .footerColumns {
+@media (max-width: 560px) {
+  .footerBody {
+    padding-block: 40px 28px;
+    gap: 28px;
+  }
+  .directoryRow {
     grid-template-columns: 1fr;
+    row-gap: 6px;
+    padding-block: 14px;
   }
-
-  .footerBottom {
-    flex-direction: column;
-    align-items: flex-start;
+  .directoryRow h2 {
+    font-size: 13px;
+  }
+  .directoryRow a {
+    min-height: 42px;
+  }
+  .footerRail {
+    padding-inline: 20px;
   }
 }
-
-
-
+@media (forced-colors: active) {
+  .signature :global(.wordmark span) {
+    mask-image: none;
+  }
+}

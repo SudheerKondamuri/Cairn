@@ -17,8 +17,7 @@ export function Catalog() {
     <>
       <div className="page-heading">
         <div>
-          <p className="breadcrumb">Published workspace</p>
-          <h1>Investigations</h1>
+          <h1>Recorded examples</h1>
           <p>Follow the claim. Inspect the requests. Question the outcome.</p>
         </div>
         <span className="record-count">
@@ -45,9 +44,9 @@ export function Catalog() {
       <div className="filter-bar">
         <label className="search-field">
           <Search size={17} />
-          <span className="sr-only">Search published investigations</span>
+          <span className="sr-only">Search recorded examples</span>
           <input
-            placeholder="Search investigations…"
+            placeholder="Search examples…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -65,7 +64,7 @@ export function Catalog() {
         {items.map((item) => (
           <Link
             className="case-row"
-            href={`/investigations/${item.slug}`}
+            href={`/examples/${item.slug}`}
             key={item.slug}
           >
             <div className="case-row-icon">
@@ -91,7 +90,7 @@ export function Catalog() {
       {!items.length && (
         <div className="empty-state">
           <Search size={30} />
-          <h2>No matching investigations</h2>
+          <h2>No matching examples</h2>
           <p>Try another search or show all verdicts.</p>
           <button
             className="subtle-button"
@@ -114,7 +113,7 @@ export function Catalog() {
             {publishedAudits.map((item) => (
               <Link
                 className="case-row"
-                href={`/investigations/${item.slug}`}
+                href={`/examples/${item.slug}`}
                 key={item.slug}
               >
                 <div className="case-row-icon">

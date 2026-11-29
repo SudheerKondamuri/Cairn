@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import pytest
 from api.app import create_app
-from api.web_store import WebStore
+from api.workspace_store import WorkspaceStore
 from api.allowances import AdmissionDenied
 
 DSN=os.getenv('CAIRN_TEST_DATABASE_URL')
@@ -16,7 +16,7 @@ def store():
     import psycopg
     with psycopg.connect(DSN) as db:
         db.execute('DROP SCHEMA public CASCADE; CREATE SCHEMA public')
-    return WebStore(DSN)
+    return WorkspaceStore(DSN)
 
 
 def test_identity_ownership_quota_sharing_and_deletion(store):
@@ -58,7 +58,7 @@ def test_cancel_before_and_after_start_and_pause(store):
 
 def test_api_session_and_admin_boundaries(store,tmp_path):
     app=create_app({'TESTING':True,'DATABASE_URL':DSN,'API_KEY':'test-service-secret','API_RATE_LIMIT':1000,'UPLOAD_ROOT':str(tmp_path),'ADMIN_IDENTITIES':'github:999'})
-    app.extensions['web_store']=store
+    app.extensions['workspace_store']=store
     client=app.test_client()
     assert client.post('/api/web/sessions',json={'provider':'github','subject':'999'}).status_code==401
     service={'X-Cairn-API-Key':'test-service-secret'}
@@ -81,7 +81,7 @@ def test_api_session_and_admin_boundaries(store,tmp_path):
 
 def test_public_github_import_strips_wrapper_and_preserves_quota(store,tmp_path,monkeypatch):
     import tarfile
-    import api.web_api as web_api
+    import api.workspace_api as workspace_api
     def download(url,path,**kwargs):
         assert url=='https://github.com/owner/project'
         assert kwargs['max_bytes']==10*1024*1024
@@ -89,7 +89,7 @@ def test_public_github_import_strips_wrapper_and_preserves_quota(store,tmp_path,
             data=b'print("owned fixture")'
             info=tarfile.TarInfo('project-main/app.py');info.size=len(data)
             tar.addfile(info,io.BytesIO(data))
-    monkeypatch.setattr(web_api,'download_archive',download)
+    monkeypatch.setattr(workspace_api,'download_archive',download)
     app=create_app({'TESTING':True,'DATABASE_URL':DSN,'API_KEY':'test-service-secret','API_RATE_LIMIT':1000,'UPLOAD_ROOT':str(tmp_path)})
     client=app.test_client();headers={'X-Cairn-API-Key':'test-service-secret'}
     token=client.post('/api/web/sessions',headers=headers,json={'provider':'github','subject':'importer'}).json['token']

@@ -6,11 +6,11 @@ import time
 
 import psycopg
 
-from .web_store import WebStore
+from .workspace_store import WorkspaceStore
 
 
 def main():
-    store = WebStore(os.environ['DATABASE_URL'])
+    store = WorkspaceStore(os.environ['DATABASE_URL'])
     uploads = Path(os.getenv('CAIRN_UPLOAD_ROOT', '/var/lib/cairn/uploads'))
     while True:
         try:

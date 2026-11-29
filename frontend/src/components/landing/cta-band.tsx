@@ -27,7 +27,7 @@ export function CtaBand() {
 
           <div className={s.ctaActions}>
             <Link
-              href="/operator/investigations/new"
+              href="/workspace/verifications/new"
               className={s.ctaBtnPrimary}
             >
               <span>Verify a finding</span>
@@ -39,7 +39,7 @@ export function CtaBand() {
               />
             </Link>
 
-            <Link href="/operator/audits/new" className={s.ctaBtnSecondary}>
+            <Link href="/workspace/audits/new" className={s.ctaBtnSecondary}>
               <span>Audit a repository</span>
               <ArrowRight
                 size={15}

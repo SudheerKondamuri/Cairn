@@ -236,7 +236,7 @@ export function Evidence({ cases }: { cases: CaseEvidence[] }) {
             </a>
             <a
               className="report-link full-report-link"
-              href={`/investigations/northstar-${current.key}`}
+              href={`/examples/northstar-${current.key}`}
             >
               Open full investigation <MoveUpRight size={15} />
             </a>

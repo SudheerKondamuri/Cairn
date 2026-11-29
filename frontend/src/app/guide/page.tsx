@@ -78,16 +78,16 @@ export default async function Page() {
           Staged uploads are purged as soon as a run reaches a terminal state;
           completed reports remain readable for 30 days and display their exact
           expiration date next to Share and Download buttons. Visit{" "}
-          <Link href="/operator/settings">Settings</Link> to export workspace data
+          <Link href="/workspace/settings">Settings</Link> to export workspace data
           as JSON, sign out other sessions, or permanently delete your workspace
           with an operational deletion receipt. Use <strong>Copy diagnostics</strong>{" "}
           on any run to share nonsecret IDs and status codes without customer data.
         </p>
         <div className="entry-actions">
-          <Link href="/investigations/northstar-patched" className="subtle-button">
+          <Link href="/examples/northstar-patched" className="subtle-button">
             Read the patched example
           </Link>
-          <Link href="/investigations/northstar-config-audit" className="subtle-button">
+          <Link href="/examples/northstar-config-audit" className="subtle-button">
             Inspect the sanitized static audit example
           </Link>
         </div>

@@ -459,7 +459,7 @@ export function WorkflowSchematics() {
               verdict confirmation.
             </p>
           </div>
-          <Link href="/operator/investigations/new" className={s.workflowBtn}>
+          <Link href="/workspace/verifications/new" className={s.workflowBtn}>
             <span>Verify a finding</span>
             <ArrowRight size={15} strokeWidth={1.85} aria-hidden="true" />
           </Link>
@@ -483,7 +483,7 @@ export function WorkflowSchematics() {
               security checks.
             </p>
           </div>
-          <Link href="/operator/audits/new" className={s.workflowBtn}>
+          <Link href="/workspace/audits/new" className={s.workflowBtn}>
             <span>Audit a repository</span>
             <ArrowRight size={15} strokeWidth={1.85} aria-hidden="true" />
           </Link>

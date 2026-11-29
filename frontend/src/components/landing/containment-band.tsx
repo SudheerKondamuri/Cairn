@@ -1,3 +1,4 @@
+import Image from "next/image";
 import s from "./sections.module.css";
 
 type ContainmentStage = {
@@ -58,24 +59,22 @@ export function ContainmentBand() {
           </header>
 
           <figure className={s.containmentStage}>
-            <div className={s.containmentArtWrap}>
-              <img
-                src="/art/containment-sequence.png"
-                alt="Continuous isometric hardware sequence on a single matte carbon baseplate: a brushed-metal intake slot feeding an airlock bulkhead, a bolted frosted-glass execution chamber enclosing an isolated circuit core, a stationary external optical verifier with an emerald prism lens observing passively outside the glass wall, and a sealed tamper-evident proof capsule behind a solid divider"
-                className={s.containmentArtImg}
-                referrerPolicy="no-referrer"
-              />
-            </div>
+            <Image
+              src="/art/containment-sequence.png"
+              alt="Continuous isometric hardware sequence on a single matte carbon baseplate: a brushed-metal intake slot feeding an airlock bulkhead, a bolted frosted-glass execution chamber enclosing an isolated circuit core, a stationary external optical verifier with an emerald prism lens observing passively outside the glass wall, and a sealed tamper-evident proof capsule behind a solid divider"
+              width={1333}
+              height={730}
+              sizes="(max-width: 1150px) 94vw, 1120px"
+              className={s.containmentArtImg}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+            />
 
             <figcaption className={s.containmentLegend}>
               <ol className={s.containmentStageList}>
                 {CONTAINMENT_STAGES.map((stage) => (
-                  <li
-                    key={stage.id}
-                    className={`${s.containmentStageItem} ${
-                      stage.highlight ? s.containmentStageHighlight : ""
-                    }`}
-                  >
+                  <li key={stage.id} className={s.containmentStageItem}>
                     <div className={s.stageTitleRow}>
                       <span
                         className={

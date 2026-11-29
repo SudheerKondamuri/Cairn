@@ -41,7 +41,7 @@ export function InvestigationActions({
     setBusy(true);
     setMessage("");
     try {
-      const r = await fetch(`/api/operator/investigations/${id}/${action}`, {
+      const r = await fetch(`/api/workspace/investigations/${id}/${action}`, {
         method: "POST",
       });
       const data = await r.json();
@@ -52,7 +52,7 @@ export function InvestigationActions({
       }
       if (action === "revoke") setShareUrl("");
       if (action === "delete") {
-        router.push("/operator");
+        router.push("/workspace");
         return;
       }
       setMessage(
@@ -145,13 +145,13 @@ export function InvestigationActions({
           <>
             <a
               className="subtle-button"
-              href={`/api/operator/investigations/${id}/markdown`}
+              href={`/api/workspace/investigations/${id}/markdown`}
             >
               Download Markdown
             </a>
             <a
               className="subtle-button"
-              href={`/api/operator/investigations/${id}/pdf`}
+              href={`/api/workspace/investigations/${id}/pdf`}
             >
               Download PDF
             </a>

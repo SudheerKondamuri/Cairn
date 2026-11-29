@@ -41,7 +41,7 @@ const ARTIFACTS: Record<ArtifactMode, VerdictArtifact> = {
       { label: "Exploit reproduction", outcome: "Reproduced cleanly", flagged: true },
       { label: "Independent oracle", outcome: "Out-of-loop match" },
     ],
-    href: "/operator/investigations/new",
+    href: "/workspace/verifications/new",
     actionLabel: "Verify a finding",
   },
   audit: {
@@ -61,7 +61,7 @@ const ARTIFACTS: Record<ArtifactMode, VerdictArtifact> = {
       { label: "TLS verification", outcome: "1 finding flagged", flagged: true },
       { label: "Dependency & secret checks", outcome: "4 checks cleared" },
     ],
-    href: "/operator/audits/new",
+    href: "/workspace/audits/new",
     actionLabel: "Audit a repository",
   },
 };

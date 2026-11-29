@@ -117,7 +117,7 @@ def test_triage_concurrency_compare_api_and_scoped_conversation(tmp_path):
         }
     )
     client = app.test_client()
-    store = app.extensions["web_store"]
+    store = app.extensions["workspace_store"]
     svc = {"X-Cairn-API-Key": "phase5-key"}
     tok_a = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "triage-a"}).json["token"]
     tok_b = client.post("/api/web/sessions", headers=svc, json={"provider": "github", "subject": "triage-b"}).json["token"]
@@ -288,7 +288,7 @@ def test_local_custom_endpoint_synthetic_probe_and_destination_isolation(tmp_pat
         )
         jid = sub.json["investigation_id"]
         assert process_audit_once(
-            app.extensions["web_store"],
+            app.extensions["workspace_store"],
             upload_root=upload_dir,
             scanner_input_dir=tmp_path / "in",
             scanner_output_dir=tmp_path / "out",
