@@ -5,8 +5,8 @@ import { upstream, UpstreamError } from "@/lib/upstream";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const AUDIT_ID = /^inv-[a-zA-Z0-9-]{1,100}$/;
-const FINDING_ID = /^f-[0-9]{2,6}$/;
+const AUDIT_ID_RE = /^(inv|aud)-[a-zA-Z0-9-]{1,100}$/;
+const FINDING_ID_RE = /^f-[0-9]{2,6}$/;
 
 export async function PATCH(
   request: Request,
@@ -16,20 +16,24 @@ export async function PATCH(
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
   if (!sameOrigin(request)) {
-    return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Request origin is not allowed." },
+      { status: 403 },
+    );
   }
   const { id, findingId } = await params;
-  if (!AUDIT_ID.test(id) || !FINDING_ID.test(findingId)) {
+  if (!AUDIT_ID_RE.test(id) || !FINDING_ID_RE.test(findingId)) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
+
   try {
-    const body = await boundedBody(request, 8192);
+    const bytes = await boundedBody(request, 4096);
     const response = await upstream(
       `/api/web/audits/${encodeURIComponent(id)}/findings/${encodeURIComponent(findingId)}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body,
+        body: bytes,
       },
     );
     return NextResponse.json(await response.json(), {
@@ -37,19 +41,21 @@ export async function PATCH(
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "BODY_LIMIT") {
+      return NextResponse.json(
+        { error: "The triage payload exceeds the size limit." },
+        { status: 413, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (error instanceof UpstreamError) {
       return NextResponse.json(
-        {
-          ...(error.data || {}),
-          error: error.message,
-        },
+        { ...(error.data || {}), error: error.message },
         { status: error.status, headers: { "Cache-Control": "no-store" } },
       );
     }
     return NextResponse.json(
-      { error: "Finding triage could not be saved." },
+      { error: "Finding triage service is unavailable." },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
 }
-

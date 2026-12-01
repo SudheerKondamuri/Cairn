@@ -22,7 +22,7 @@ This runbook documents the verified state of Cairn Release 1 (Milestones 1–4),
 
 ### A. Automated Release Harness (Works Anywhere; Expands Automatically on Staging)
 ```bash
-./scripts/verify_release.sh
+bash scripts/verify_release.sh
 ```
 This script runs:
 1. `python3 -m compileall -q core api scripts tests`
@@ -30,9 +30,9 @@ This script runs:
 3. `npm --prefix frontend run typecheck`
 4. `npx --yes tsx --test frontend/tests/milestone1.test.ts frontend/tests/milestone2.test.ts frontend/tests/milestone3.test.ts frontend/tests/milestone4.test.ts`
 5. `npm --prefix frontend run lint`
-6. `npm run build` (verifying `frontend/.next/standalone/server.js`)
-7. `npm --prefix frontend audit --omit=dev` (read-only vulnerability check)
-8. Conditionally runs `pytest -v` when `pytest` and `CAIRN_TEST_DATABASE_URL` (or `DATABASE_URL`) are present, and `docker compose config -q` when Docker is available.
+6. `NODE_ENV=production npm --prefix frontend run build` (verifying `frontend/.next/standalone/server.js`)
+7. `npm --prefix frontend audit --omit=dev --audit-level=high` (read-only vulnerability check)
+8. Conditionally runs `pytest -q` when `pytest` and `CAIRN_TEST_DATABASE_URL` (or `DATABASE_URL`) are present, and `docker compose config -q` when Docker is available.
 
 ### B. Full-Stack Staging Smoke Verification (Host with Docker & PostgreSQL)
 ```bash
@@ -58,7 +58,7 @@ npm --prefix frontend run test:e2e
 
 ## 3. PostgreSQL Migration, Backup/Restore & Rollback Drill
 
-All migrations (`migrations/001_init.sql` through `migrations/009_auth_lifecycle.sql`) are strictly ordered and idempotent (`CREATE TABLE/INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`).
+All migrations (`migrations/001_accounts.sql` through `migrations/009_auth_lifecycle.sql`) are strictly ordered and idempotent (`CREATE TABLE/INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`).
 
 ### Forward Migration Drill (Isolated Database)
 ```bash

@@ -1150,6 +1150,15 @@ def register_workspace_api(app):
             job['findings_state'] = store.get_findings(account, job_id)
             job['triage_events'] = store.list_triage_events(account, job_id)
             job['comparable_baselines'] = store.list_comparable_audits(account, job_id)
+        if job.get('project_id'):
+            proj = store.get_project(account, job['project_id'])
+            if proj:
+                job['project'] = {
+                    'project_id': proj['project_id'],
+                    'name': proj['name'],
+                    'slug': proj['slug'],
+                    'project_key': proj['project_key'],
+                }
         return serialize(job)
 
     @bp.route('/investigations/<job_id>/conversation', methods=['GET','POST'])

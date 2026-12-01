@@ -5,7 +5,7 @@ import { upstream, UpstreamError } from "@/lib/upstream";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const AUDIT_ID = /^inv-[a-zA-Z0-9-]{1,100}$/;
+const AUDIT_ID_RE = /^(inv|aud)-[a-zA-Z0-9-]{1,100}$/;
 
 export async function GET(
   request: Request,
@@ -15,13 +15,19 @@ export async function GET(
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
   const { id } = await params;
-  const baseline = new URL(request.url).searchParams.get("baseline") || "";
-  if (!AUDIT_ID.test(id) || !AUDIT_ID.test(baseline)) {
+  if (!AUDIT_ID_RE.test(id)) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+  const baseline = (
+    new URL(request.url).searchParams.get("baseline") || ""
+  ).trim();
+  if (!AUDIT_ID_RE.test(baseline)) {
     return NextResponse.json(
       { error: "Select a valid baseline audit ID to compare." },
       { status: 400 },
     );
   }
+
   try {
     const response = await upstream(
       `/api/web/audits/${encodeURIComponent(id)}/compare?baseline=${encodeURIComponent(baseline)}`,
@@ -38,9 +44,8 @@ export async function GET(
       );
     }
     return NextResponse.json(
-      { error: "Audit comparison could not be computed." },
+      { error: "Comparison service is unavailable." },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
 }
-

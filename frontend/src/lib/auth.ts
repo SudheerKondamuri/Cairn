@@ -1,31 +1,17 @@
 import { cookies } from "next/headers";
 import { cache } from "react";
+import {
+  type Capabilities,
+  type CapabilityState,
+  configuredProvidersFromEnv,
+  defaultCapabilitiesFromEnv as resolveCapabilitiesFromEnv,
+  emailDeliveryEnabledFromEnv,
+  isConfiguredValue,
+  passwordAuthEnabledFromEnv,
+} from "./capabilities";
+export type { Capabilities, CapabilityState };
 export const SESSION_COOKIE = "cairn_session";
 export const SESSION_SECONDS = 8 * 60 * 60;
-export type CapabilityState =
-  | "available"
-  | "unavailable"
-  | "disabled_by_policy"
-  | "unknown";
-
-export type Capabilities = {
-  mode: "local" | "hosted";
-  features: {
-    application_audit: boolean;
-    claim_review: boolean;
-    legacy_verification: boolean;
-    password_auth?: boolean;
-    mfa_totp?: boolean;
-  };
-  dependencies: {
-    local_scanner: CapabilityState;
-    cloud_isolation: CapabilityState;
-    configured_model: CapabilityState;
-    github_app: CapabilityState;
-    email_delivery?: CapabilityState;
-    local_lookup: CapabilityState;
-  };
-};
 
 export type Account = {
   account_id: string;
@@ -51,60 +37,15 @@ export type Account = {
 };
 
 export function passwordAuthEnabled(): boolean {
-  return (process.env.CAIRN_PASSWORD_AUTH || "true").toLowerCase() !== "false";
+  return passwordAuthEnabledFromEnv(process.env);
 }
 
 export function emailDeliveryEnabled(): boolean {
-  const provider = (process.env.CAIRN_EMAIL_PROVIDER || "none").trim().toLowerCase();
-  if (provider === "console") return true;
-  if (provider === "smtp") {
-    return Boolean(
-      (process.env.CAIRN_SMTP_HOST || "").trim() &&
-        (process.env.CAIRN_EMAIL_FROM || "").trim(),
-    );
-  }
-  return false;
+  return emailDeliveryEnabledFromEnv(process.env);
 }
 
 export function defaultCapabilitiesFromEnv(): Capabilities {
-  const local = process.env.CAIRN_ACCESS_MODE === "local";
-  return {
-    mode: local ? "local" : "hosted",
-    features: {
-      application_audit: ["1", "true", "yes"].includes(
-        (process.env.CAIRN_FEATURE_APPLICATION_AUDIT || "").toLowerCase(),
-      ),
-      claim_review: ["1", "true", "yes"].includes(
-        (process.env.CAIRN_FEATURE_CLAIM_REVIEW || "").toLowerCase(),
-      ),
-      legacy_verification: true,
-      password_auth: passwordAuthEnabled(),
-      mfa_totp: !local,
-    },
-    dependencies: {
-      local_scanner: ["1", "true", "yes"].includes(
-        (process.env.CAIRN_LOCAL_SCANNER_ENABLED || "").toLowerCase(),
-      )
-        ? "available"
-        : local
-          ? "unavailable"
-          : "disabled_by_policy",
-      cloud_isolation:
-        process.env.CELESTO_API_KEY || process.env.CELESTO_API_TOKEN
-          ? "available"
-          : "unavailable",
-      configured_model:
-        process.env.CAIRN_CHAT_BASE_URL && process.env.CAIRN_CHAT_MODEL
-          ? "available"
-          : "unavailable",
-      github_app:
-        process.env.GITHUB_APP_SLUG || process.env.GITHUB_APP_ID
-          ? "available"
-          : "unavailable",
-      email_delivery: emailDeliveryEnabled() ? "available" : "unavailable",
-      local_lookup: "available",
-    },
-  };
+  return resolveCapabilitiesFromEnv(process.env);
 }
 
 export function sanitizeReturnTo(value: unknown): string {
@@ -140,12 +81,7 @@ export function sanitizeReturnTo(value: unknown): string {
   }
 }
 export function configuredProviders() {
-  return {
-    google:
-      !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET,
-    github:
-      !!process.env.GITHUB_CLIENT_ID && !!process.env.GITHUB_CLIENT_SECRET,
-  };
+  return configuredProvidersFromEnv(process.env);
 }
 export function authConfigured() {
   const p = configuredProviders();
@@ -172,7 +108,7 @@ export const currentAccount = cache(async (): Promise<Account | null> => {
 
   if (
     !process.env.CAIRN_API_URL ||
-    !process.env.CAIRN_API_KEY || process.env.CAIRN_API_KEY === "replace-me"
+    !isConfiguredValue(process.env.CAIRN_API_KEY)
   ) {
     return null;
   }

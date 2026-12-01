@@ -2,6 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  configuredProvidersFromEnv,
+  defaultCapabilitiesFromEnv,
+  isConfiguredValue,
+} from "../src/lib/capabilities.ts";
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const FRONTEND_ROOT = path.resolve(__dirname, "..");
@@ -83,3 +88,83 @@ test("reduced-motion preference rules are defined in global and workspace styles
     "Expected prefers-reduced-motion CSS support",
   );
 });
+
+test("Release 1.1 audit compare and finding triage BFF proxy routes exist and enforce auth/origin guards", () => {
+  const compareRoute = fs.readFileSync(
+    path.join(FRONTEND_ROOT, "src/app/api/workspace/audits/[id]/compare/route.ts"),
+    "utf-8",
+  );
+  assert.match(compareRoute, /export async function GET/);
+  assert.match(compareRoute, /signedIn\(\)/);
+  assert.match(compareRoute, /\/api\/web\/audits\//);
+
+  const triageRoute = fs.readFileSync(
+    path.join(
+      FRONTEND_ROOT,
+      "src/app/api/workspace/audits/[id]/findings/[findingId]/route.ts",
+    ),
+    "utf-8",
+  );
+  assert.match(triageRoute, /export async function PATCH/);
+  assert.match(triageRoute, /signedIn\(\)/);
+  assert.match(triageRoute, /sameOrigin\(request\)/);
+  assert.match(triageRoute, /\.\.\.\(error\.data \|\| \{\}\)/);
+});
+
+test("shared report route renders application_audit reports in readOnly mode and avoids native confirm()", () => {
+  const sharedPage = fs.readFileSync(
+    path.join(FRONTEND_ROOT, "src/app/shared/[token]/page.tsx"),
+    "utf-8",
+  );
+  assert.match(sharedPage, /isApplicationAudit\(report\)/);
+  assert.match(sharedPage, /AuditReportView/);
+  assert.match(sharedPage, /readOnly/);
+
+  const actions = fs.readFileSync(
+    path.join(FRONTEND_ROOT, "src/components/investigation-actions.tsx"),
+    "utf-8",
+  );
+  assert.doesNotMatch(actions, /\bconfirm\s*\(/);
+});
+
+test("defaultCapabilitiesFromEnv rejects placeholder sentinels and aligns with backend defaults", () => {
+  assert.equal(isConfiguredValue(undefined), false);
+  assert.equal(isConfiguredValue(""), false);
+  assert.equal(isConfiguredValue("  replace-me  "), false);
+  assert.equal(isConfiguredValue("changeme"), false);
+  assert.equal(isConfiguredValue("https://example-llm-host/v1"), false);
+  assert.equal(isConfiguredValue("sk-live-real-token"), true);
+
+  const emptyCaps = defaultCapabilitiesFromEnv({});
+  assert.equal(emptyCaps.features.claim_review, true);
+  assert.equal(emptyCaps.features.application_audit, false);
+  assert.equal(emptyCaps.dependencies.cloud_isolation, "unavailable");
+  assert.equal(emptyCaps.dependencies.configured_model, "unavailable");
+  assert.equal(emptyCaps.dependencies.github_app, "unavailable");
+  assert.equal(emptyCaps.dependencies.email_delivery, "unavailable");
+
+  const placeholderCaps = defaultCapabilitiesFromEnv({
+    CELESTO_API_KEY: "replace-me",
+    CAIRN_CHAT_BASE_URL: "https://example-llm-host/v1",
+    CAIRN_CHAT_MODEL: "placeholder",
+    GITHUB_APP_SLUG: "your-app-slug",
+    CAIRN_EMAIL_PROVIDER: "smtp",
+    CAIRN_SMTP_HOST: "replace-me",
+    CAIRN_EMAIL_FROM: "noreply@cairn.local",
+  });
+  assert.equal(placeholderCaps.dependencies.cloud_isolation, "unavailable");
+  assert.equal(placeholderCaps.dependencies.configured_model, "unavailable");
+  assert.equal(placeholderCaps.dependencies.github_app, "unavailable");
+  assert.equal(placeholderCaps.dependencies.email_delivery, "unavailable");
+
+  const providers = configuredProvidersFromEnv({
+    GOOGLE_CLIENT_ID: "replace-me",
+    GOOGLE_CLIENT_SECRET: "real-secret",
+    GITHUB_CLIENT_ID: "gh-id",
+    GITHUB_CLIENT_SECRET: "gh-secret",
+  });
+  assert.equal(providers.google, false);
+  assert.equal(providers.github, true);
+});
+
+

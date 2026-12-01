@@ -22,7 +22,7 @@ npx --yes tsx --test \
   frontend/tests/milestone3.test.ts \
   frontend/tests/milestone4.test.ts
 npm --prefix frontend run lint
-npm --prefix frontend run build
+NODE_ENV=production npm --prefix frontend run build
 test -f frontend/.next/standalone/server.js && echo "Standalone server verified: frontend/.next/standalone/server.js"
 
 echo ""

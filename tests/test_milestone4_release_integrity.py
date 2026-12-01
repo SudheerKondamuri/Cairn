@@ -207,3 +207,28 @@ class ReleaseIntegrityTests(unittest.TestCase):
         code, step = totp_at(sec, timestamp=1_700_000_000)
         self.assertEqual(verify_totp_code(sec, code, timestamp=1_700_000_000), step)
         self.assertEqual(mailer_capability_status({"EMAIL_PROVIDER": "none"}), "unavailable")
+
+    def test_all_backend_table_references_exist_in_migrations_and_detail_attaches_project(self):
+        mig_dir = ROOT / "migrations"
+        tables: set[str] = set()
+        for f in sorted(mig_dir.glob("*.sql")):
+            sql = f.read_text(encoding="utf-8")
+            for m in re.finditer(r"(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_]+)", sql):
+                tables.add(m.group(1))
+        for p in list((ROOT / "api").glob("*.py")) + list((ROOT / "scripts").glob("*.py")):
+            txt = p.read_text(encoding="utf-8")
+            for m in re.finditer(r"\b(cairn_[a-z0-9_]+)\b", txt):
+                name = m.group(1)
+                if name not in tables and not any(name.startswith(t + "_") for t in tables):
+                    self.fail(f"{p.name} references unknown table/identifier {name}")
+
+        api_src = (ROOT / "api" / "workspace_api.py").read_text(encoding="utf-8")
+        detail_match = re.search(r"def detail\(job_id\):(.*?)(?=\n    @bp\.)", api_src, re.S)
+        self.assertIsNotNone(detail_match)
+        self.assertIn("job['project']", detail_match.group(1))
+
+        store_src = (ROOT / "api" / "workspace_store.py").read_text(encoding="utf-8")
+        purge_match = re.search(r"def purge\(self, upload_root\):(.*)", store_src, re.S)
+        self.assertIsNotNone(purge_match)
+        self.assertIn("DELETE FROM cairn_auth_tokens", purge_match.group(1))
+

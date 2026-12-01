@@ -2088,6 +2088,7 @@ class WorkspaceStore:
         # Only generated source filenames and child content are removed. Quota and deletion receipts survive idempotently.
         with self.connect() as db:
             db.execute("DELETE FROM cairn_sessions WHERE expires_at<=now()")
+            db.execute("DELETE FROM cairn_auth_tokens WHERE expires_at <= now() - interval '7 days'")
             self._fail_stalled_jobs(db, include_idle_timeout=True)
             expired = db.execute(
                 "SELECT investigation_id FROM cairn_web_jobs WHERE status='queued' AND expires_at<=now() FOR UPDATE"

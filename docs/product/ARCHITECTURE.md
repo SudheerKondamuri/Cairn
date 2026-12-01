@@ -11,10 +11,15 @@ Browser
 Next.js 16 App Router BFF (`frontend/`, port 3000, standalone Node server)
   ├── Public routes (`/`, `/examples`, `/examples/[slug]`, `/guide`, `/privacy`)
   ├── Auth lifecycle (`/sign-in`, `/forgot-password`, `/reset-password`, `/verify-email`)
-  ├── Authenticated workspace (`/workspace`, `/workspace/projects`, `/workspace/audits/*`,
-  │     `/workspace/verifications/*`, `/workspace/compare`, `/workspace/settings`)
-  └── Server-side API proxy (`/api/session`, `/api/auth/*`, `/api/workspace/*`, `/api/account/*`,
-        `/api/health`) — attaches `CAIRN_API_KEY`, validates same-origin CSRF, manages HttpOnly cookies
+  ├── Authenticated workspace (`/workspace`, `/workspace/projects`, `/workspace/projects/[id]`,
+  │     `/workspace/audits`, `/workspace/audits/new`, `/workspace/audits/[id]`,
+  │     `/workspace/verifications`, `/workspace/verifications/new`, `/workspace/verifications/[id]`,
+  │     `/workspace/activity`, `/workspace/settings`, `/workspace/admin`)
+  ├── Shared read-only reports (`/shared/[token]`, `/shared/[token]/download`)
+  └── Server-side API proxy (`/api/session`, `/api/auth/*`, `/api/workspace/*`,
+        `/api/workspace/audits/[id]/compare`, `/api/workspace/audits/[id]/findings/[findingId]`,
+        `/api/workspace/account/[action]`, `/api/repositories/*`, `/api/health`)
+        — attaches `CAIRN_API_KEY`, validates same-origin CSRF, manages HttpOnly cookies
   │
   ▼ (internal network, port 8080)
 Flask API Gateway (`api/app.py`, `api/workspace_api.py`, `api/report_conversation.py`)
@@ -50,13 +55,13 @@ All deterministic security analysis and cryptographic primitives live in pure-Py
 
 All 9 SQL migrations are strictly ordered (`001_` through `009_`) and use idempotent `IF NOT EXISTS` DDL:
 
-1. `001_init.sql` — Base ledger & investigation records.
-2. `002_workspace_schema.sql` — Accounts, OAuth identities, web sessions, web jobs, audit records.
-3. `003_source_revisions_findings.sql` — Immutable `cairn_source_revisions`, `cairn_findings`, and separate `cairn_triage_events` (preserving observations independently of reviewer status).
-4. `004_shares_exports_audit_log.sql` — Revocable expiring share links (`cairn_shares`), exports, and account security/audit logs.
-5. `005_report_conversations.sql` — Evidence-scoped Q&A threads tied to owning account and report.
-6. `006_osv_cache.sql` — Per-account 7-day OSV dependency advisory cache.
-7. `007_email_password_auth.sql` — `cairn_credentials` (`scrypt` password hashes).
+1. `001_accounts.sql` — Accounts, OAuth identities, web sessions, web jobs, allowances, reservations, and admin audit log.
+2. `002_report_conversation.sql` — Evidence-scoped Q&A turns (`cairn_report_turns`) tied to investigations.
+3. `003_guest_cleanup.sql` — Guest cleanup queue (`cairn_guest_cleanup`) and job cleanup tracking.
+4. `004_worker_leases.sql` — Worker leasing columns, job event log (`cairn_job_events`), and lease recovery indexes.
+5. `005_job_kind_and_sources.sql` — Job kinds (`application_audit`, `claim_review`, `legacy_verification`) and immutable `cairn_source_revisions`.
+6. `006_findings_shares_and_cache.sql` — `cairn_findings`, separate `cairn_triage_events`, `cairn_comparisons`, revocable expiring `cairn_shares`, `cairn_deletion_receipts`, and 7-day per-account `cairn_advisory_cache`.
+7. `007_workspace_credentials.sql` — `cairn_credentials` (`scrypt` email/password credentials).
 8. `008_projects.sql` — Persistent `cairn_projects` entity (with nullable `organization_id` ready for future team phases) plus nullable `project_id` FKs on `cairn_source_revisions` and `cairn_web_jobs` backfilled safely while excluding `arc:default` and `arc_unscoped:*`.
 9. `009_auth_lifecycle.sql` — `email_verified_at` and `password_updated_at` on `cairn_credentials`; `cairn_auth_tokens` (`email_verify`, `password_reset`, `mfa_challenge`); `cairn_account_mfa`; `cairn_mfa_recovery_codes`.
 

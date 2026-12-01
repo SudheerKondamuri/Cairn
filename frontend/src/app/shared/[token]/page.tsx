@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { upstream, UpstreamError } from "@/lib/upstream";
+import { AuditReportView } from "@/components/audit-report-view";
 import { RevisionReport } from "@/components/revision-report";
 import { ClaimReviewView } from "@/components/claim-review-view";
-import { isClaimReview, isRevisionReview, isReport } from "@/lib/reports";
+import { isApplicationAudit, isClaimReview, isRevisionReview, isReport } from "@/lib/reports";
 import { ReportView } from "@/components/report-view";
 import { WorkspaceShell } from "@/components/workspace-shell";
 export const dynamic = "force-dynamic";
@@ -24,6 +26,31 @@ export default async function Page({
   } catch (e) {
     if (e instanceof UpstreamError && e.status === 404) notFound();
     throw e;
+  }
+  if (isApplicationAudit(report)) {
+    return (
+      <WorkspaceShell>
+        <p className="notice">
+          Shared by its owner. This link may be revoked and expires with the
+          report.
+        </p>
+        <Suspense
+          fallback={
+            <div className="loading-state" role="status">
+              Loading shared audit report…
+            </div>
+          }
+        >
+          <AuditReportView
+            audit={report}
+            auditId={`shared-${token.slice(0, 8)}`}
+            readOnly
+            download={`/shared/${token}/download`}
+            back="/"
+          />
+        </Suspense>
+      </WorkspaceShell>
+    );
   }
   if (isRevisionReview(report)) return <WorkspaceShell><RevisionReport report={report} download={`/shared/${token}/download`}/></WorkspaceShell>;
   if (isClaimReview(report)) return <WorkspaceShell><p className="notice">Shared by its owner. This link may be revoked and expires with the report.</p><ClaimReviewView review={report} download={`/shared/${token}/download`} back="/" /></WorkspaceShell>;

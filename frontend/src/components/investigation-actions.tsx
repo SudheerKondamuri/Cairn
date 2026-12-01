@@ -33,6 +33,7 @@ export function InvestigationActions({
   const [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [shareOpen, setShareOpen] = useState(false),
+    [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false),
     [shareUrl, setShareUrl] = useState("");
   const router = useRouter();
   const [clock,setClock]=useState(()=>Date.now());
@@ -127,16 +128,11 @@ export function InvestigationActions({
           </button>
         ) : (
           <button
+            type="button"
             className="text-button"
             disabled={busy}
-            onClick={() => {
-              if (
-                confirm(
-                  "Delete this private report and revoke its sharing link? This does not restore investigation allowance.",
-                )
-              )
-                void act("delete");
-            }}
+            aria-expanded={deleteConfirmOpen}
+            onClick={() => setDeleteConfirmOpen((open) => !open)}
           >
             Delete report
           </button>
@@ -181,6 +177,32 @@ export function InvestigationActions({
           Copy diagnostics
         </button>
       </div>
+      {deleteConfirmOpen && !active && (
+        <div className="inline-alert" role="region" aria-label="Confirm report deletion">
+          <p>
+            Delete this private report and revoke its sharing link? This does not
+            restore investigation allowance.
+          </p>
+          <div className="entry-actions">
+            <button
+              type="button"
+              className="button primary-button"
+              disabled={busy}
+              onClick={() => void act("delete")}
+            >
+              {busy ? "Deleting…" : "Confirm delete"}
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => setDeleteConfirmOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {shareOpen && (
         <div className="share-preview">
           <h2>Review before sharing</h2>

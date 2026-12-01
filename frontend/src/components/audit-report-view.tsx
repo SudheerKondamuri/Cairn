@@ -153,7 +153,7 @@ export function AuditReportView({
   }
 
   useEffect(() => {
-    if (!selectedBaselineParam) return;
+    if (readOnly || !selectedBaselineParam) return;
     let active = true;
     fetch(
       `/api/workspace/audits/${encodeURIComponent(auditId)}/compare?baseline=${encodeURIComponent(selectedBaselineParam)}`,
@@ -188,7 +188,7 @@ export function AuditReportView({
     return () => {
       active = false;
     };
-  }, [auditId, selectedBaselineParam]);
+  }, [auditId, readOnly, selectedBaselineParam]);
 
   async function applyTriage(
     findingId: string,

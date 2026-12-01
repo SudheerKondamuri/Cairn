@@ -10,50 +10,63 @@ export default async function Page() {
       <article className="content-panel policy-page">
         <h1>Your source. Your evidence.</h1>
         <p>
-          Cairn is a public research trial for investigating command-injection
-          claims against source you own or have permission to test.
+          Cairn is an evidence-first application security workspace for auditing
+          source snapshots you own or have permission to inspect and reviewing
+          specific security claims across revisions.
         </p>
-        <h2>Accounts and access</h2>
+        <h2>Accounts and authentication</h2>
         <p>
-          Google or GitHub confirms your identity. Cairn stores the provider’s
-          account identifier and a private Cairn account ID. It does not store
-          your provider password or retain the provider access token. Use the
-          same provider to return to the same account.
+          You can sign in with email and password, or link GitHub or Google
+          identities when enabled on this deployment. Passwords are stored only
+          as salted hashes, email verification and password reset tokens are
+          stored as single-use expiring hashes, and optional authenticator-app
+          two-factor secrets are encrypted at rest. OAuth provider passwords are
+          never stored, and GitHub App repository permissions are authorized and
+          revoked separately from workspace sign-in.
         </p>
-        <h2>Three investigations</h2>
+        <h2>Source analysis and processing boundaries</h2>
         <p>
-          Each account starts with three lifetime investigations. The deployment
-          has a shared allowance of 50. Invalid submissions use no allowance.
-          Jobs reserve an allowance when accepted; a confirmed failure or
-          cancellation before execution releases it. Completed, inconclusive,
-          and cancelled-after-start runs count. Provider availability can
-          interrupt the trial.
+          Submitted <code>.tar.gz</code> source archives and pinned GitHub
+          repository revisions are validated against archive traversal limits
+          and inspected by an isolated, read-only, offline static scanner
+          (no outbound network access). Opt-in dependency advisory lookups query
+          pinned package versions only when explicitly enabled for a run and
+          cache results per account for 7 days. Sensitive tokens matched during
+          analysis are redacted before storage or export.
         </p>
-        <h2>Source and model processing</h2>
         <p>
-          Source archives and fetched public repositories are staged privately,
-          validated, and supplied to an isolated Celesto guest. The configured
-          model provider receives the claim and tool observations, which can
-          include source snippets. Only submit material you are permitted to
-          process this way. Remove credentials before uploading.
+          Core audits, claim reviews, revision comparisons, and report Q&amp;A
+          work with AI completely disabled using deterministic local evidence
+          lookup. Optional model-assisted Q&amp;A or isolated microVM
+          verification runs only when explicitly configured on the deployment
+          and invoked by the owner; custom endpoint credentials are never stored
+          in Cairn. Remove production secrets before uploading source archives.
         </p>
-        <p>GitHub revision reviews save the repository name, commit, claim and up to 100 check results. Report conversations use local evidence lookup by default. Choosing the configured model or supplying your own endpoint sends the question, recent model-mode questions, and selected report facts for that request; custom endpoint credentials are never stored in Cairn. Conversation history is private and expires with the report.</p>
+        <h2>Run allowances</h2>
+        <p>
+          Hosted deployments enforce configurable per-account and shared run
+          allowances (local single-owner deployments run without trial caps).
+          Invalid submissions consume no allowance, and failed or cancelled jobs
+          that never started release their reservation automatically.
+        </p>
         <h2>Retention, deletion &amp; backups</h2>
         <p>
-          Source archives are removed immediately when analysis finishes. Saved
-          reports expire after 30 days, and owners can delete individual reports
-          or their entire workspace earlier from <Link href="/workspace/settings">Settings</Link>.
-          Workspace deletion revokes sessions and share links immediately, cancels
-          active runs, purges report/chat/triage rows, and records a nonsecret
-          deletion receipt. Note that immutable database backups taken prior to deletion
-          retain snapshot-era records until backup expiry or a post-restore sweep.
+          Uploaded source archives are removed once analysis finishes. Saved
+          reports expire after 30 days unless deleted earlier, and owners can
+          export their workspace data or delete individual reports or their
+          entire workspace from{" "}
+          <Link href="/workspace/settings">Settings</Link>. Workspace deletion
+          revokes active sessions and share links immediately, cancels active
+          runs, purges projects, reports, findings, triage history, credentials,
+          MFA records, and conversation turns, and records a nonsecret deletion
+          receipt. Pre-deletion database backups retain snapshot-era records
+          until backup expiry or a post-restore sweep.
         </p>
         <h2>Administration</h2>
         <p>
-          The administrator can view account identifiers, allowance usage, and
-          job states. The admin interface does not expose private report
-          contents. Infrastructure administrators necessarily control the
-          underlying storage.
+          Authorized deployment administrators can inspect account IDs,
+          allowance usage, and job states to operate the service. The admin
+          interface does not expose private report contents or credentials.
         </p>
         <p>
           <Link href="/workspace">Open your workspace</Link> ·{" "}
