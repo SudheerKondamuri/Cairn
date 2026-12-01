@@ -51,12 +51,12 @@ export async function POST(
     return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
   }
   const { action } = await params;
-  if (action !== "delete") {
+  if (!["delete", "password", "allowance-requests"].includes(action)) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
   try {
     const bytes = await boundedBody(request, 4096);
-    const response = await upstream("/api/web/account/delete", {
+    const response = await upstream(`/api/web/account/${action}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: bytes,
@@ -66,7 +66,7 @@ export async function POST(
       status: response.status,
       headers: { "Cache-Control": "no-store" },
     });
-    if (response.ok) {
+    if (action === "delete" && response.ok) {
       out.cookies.delete("cairn_github_connection");
       out.cookies.set(SESSION_COOKIE, "", { ...cookieOptions(), maxAge: 0 });
     }
@@ -79,7 +79,14 @@ export async function POST(
       );
     }
     return NextResponse.json(
-      { error: "Workspace deletion could not be completed." },
+      {
+        error:
+          action === "delete"
+            ? "Workspace deletion could not be completed."
+            : action === "password"
+              ? "Password update could not be completed."
+              : "Account request could not be completed.",
+      },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }

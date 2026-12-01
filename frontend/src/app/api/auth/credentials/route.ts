@@ -37,6 +37,8 @@ export async function POST(request: Request) {
     password?: string;
     displayName?: string;
     returnTo?: string;
+    challengeToken?: string;
+    code?: string;
   };
   try {
     body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await boundedBody(request, 4096)));
@@ -54,14 +56,32 @@ export async function POST(request: Request) {
     );
   }
 
-  const mode = body?.mode === "register" ? "register" : "login";
-  const upstreamPath = `/api/web/auth/${mode}`;
+  const mode =
+    body?.mode === "register"
+      ? "register"
+      : body?.mode === "mfa_verify"
+        ? "mfa_verify"
+        : "login";
+  const upstreamPath =
+    mode === "mfa_verify" ? "/api/web/auth/mfa/verify" : `/api/web/auth/${mode}`;
   if (!process.env.CAIRN_API_URL || !process.env.CAIRN_API_KEY) {
     return NextResponse.json(
       { code: "service_unconfigured", error: "Authentication service is not configured yet." },
       { status: 503 },
     );
   }
+
+  const upstreamBody =
+    mode === "mfa_verify"
+      ? {
+          challenge_token: body?.challengeToken || "",
+          code: body?.code || "",
+        }
+      : {
+          email: body?.email || "",
+          password: body?.password || "",
+          display_name: body?.displayName || "",
+        };
 
   let upstreamRes: Response;
   try {
@@ -71,11 +91,7 @@ export async function POST(request: Request) {
         "Content-Type": "application/json",
         "X-Cairn-API-Key": process.env.CAIRN_API_KEY,
       },
-      body: JSON.stringify({
-        email: body?.email || "",
-        password: body?.password || "",
-        display_name: body?.displayName || "",
-      }),
+      body: JSON.stringify(upstreamBody),
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
@@ -87,6 +103,18 @@ export async function POST(request: Request) {
   }
 
   const payload = await upstreamRes.json().catch(() => ({}));
+  if (upstreamRes.ok && payload.mfa_required && payload.challenge_token) {
+    return NextResponse.json(
+      {
+        ok: true,
+        mfa_required: true,
+        challenge_token: String(payload.challenge_token),
+        expires_in: Number(payload.expires_in || 300),
+      },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   if (!upstreamRes.ok || !payload.token) {
     return NextResponse.json(
       {
@@ -99,7 +127,18 @@ export async function POST(request: Request) {
 
   const redirectTo = sanitizeReturnTo(body?.returnTo);
   const response = NextResponse.json(
-    { ok: true, redirectTo, account_id: payload.account_id },
+    {
+      ok: true,
+      redirectTo,
+      account_id: payload.account_id,
+      verification_email_sent: Boolean(payload.verification_email_sent),
+      email_delivery_configured: Boolean(payload.email_delivery_configured),
+      used_recovery_code: Boolean(payload.used_recovery_code),
+      recovery_codes_remaining:
+        typeof payload.recovery_codes_remaining === "number"
+          ? payload.recovery_codes_remaining
+          : undefined,
+    },
     { status: mode === "register" ? 201 : 200 },
   );
   response.cookies.set(SESSION_COOKIE, String(payload.token), cookieOptions());

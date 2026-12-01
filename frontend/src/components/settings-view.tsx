@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Account, Capabilities } from "@/lib/auth";
+import { AccountSecurityPanel } from "@/components/account-security-panel";
 
 type SessionRow = {
   session_id: string;
@@ -239,6 +240,12 @@ export function SettingsView({
           </div>
         </dl>
       </section>
+
+      <AccountSecurityPanel
+        account={account}
+        capabilities={capabilities}
+        onSessionsChanged={() => void refreshSessions()}
+      />
 
       <section
         className="setting-section"

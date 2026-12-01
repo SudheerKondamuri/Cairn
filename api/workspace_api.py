@@ -15,6 +15,12 @@ import psycopg
 from .allowances import AdmissionDenied
 from .workspace_store import WorkspaceStore
 from .investigation_validation import validate_investigation_form
+from core.auth_security import (
+    derive_mfa_key,
+    is_valid_email,
+    normalize_email,
+    validate_password_strength,
+)
 from core.bundles import (
     ArchiveTooLargeError,
     BundleValidationError,
@@ -33,6 +39,12 @@ from core.claim_review import (
 )
 from core.github import download_archive, repository_parts, GitHubSourceError
 from core.investigation import InvestigationSpec
+from core.mailer import (
+    build_mailer,
+    build_password_reset_email,
+    build_verification_email,
+    mailer_capability_status,
+)
 from core.static_analyzer import V1_RULES
 
 
@@ -121,19 +133,28 @@ def register_workspace_api(app):
     def denied(exc):
         code=exc.code
         status=(
-            401 if code in ('sign_in_required','invalid_credentials')
+            401 if code in ('sign_in_required','invalid_credentials','invalid_current_password','invalid_mfa_code')
+            else 400 if code in ('invalid_or_expired_token','mfa_confirmation_required','email_required','mfa_not_started')
             else 404 if code=='not_found'
-            else 403 if code in ('admin_required','account_unavailable')
-            else 429 if code in ('account_allowance_exhausted','trial_allowance_exhausted','trial_paused')
+            else 403 if code in ('admin_required','account_unavailable','email_not_verified')
+            else 429 if code in ('account_allowance_exhausted','trial_allowance_exhausted','trial_paused','mfa_challenge_locked')
             else 409
         )
-        msg = (
-            'Email or password did not match an active workspace account.'
-            if code == 'invalid_credentials'
-            else 'An account with that email address already exists.'
-            if code == 'email_registered'
-            else code.replace('_', ' ')
-        )
+        messages = {
+            'invalid_credentials': 'Email or password did not match an active workspace account.',
+            'email_registered': 'An account with that email address already exists.',
+            'email_not_verified': 'Verify your email address before signing in to this workspace.',
+            'invalid_current_password': 'Your current password did not match.',
+            'invalid_mfa_code': 'That verification or recovery code was not valid.',
+            'mfa_challenge_locked': 'Too many invalid verification attempts. Sign in again to start a new challenge.',
+            'invalid_or_expired_token': 'This link or verification token is invalid or has expired.',
+            'mfa_already_enabled': 'Two-factor authentication is already enabled on this account.',
+            'mfa_not_enabled': 'Two-factor authentication is not enabled on this account.',
+            'mfa_not_started': 'Start two-factor setup before confirming a verification code.',
+            'mfa_confirmation_required': 'Confirm with your current password or an active verification code.',
+            'email_required': 'Enter an email address to attach a workspace password.',
+        }
+        msg = messages.get(code, code.replace('_', ' '))
         return _err(code, msg, status, retryable=(code == 'trial_paused'))
 
     @bp.errorhandler(psycopg.Error)
@@ -172,7 +193,24 @@ def register_workspace_api(app):
         allowed = {p.strip() for p in app.config['INVITED_IDENTITIES'].split(',') if p.strip()}
         return {'token':store.login(provider,subject, allowed=allowed)},201
 
-    _EMAIL_RE = re.compile(r'^[^@\s]{1,64}@[^@\s]{1,180}\.[^@\s]{2,24}$')
+    def _mfa_key() -> bytes:
+        return derive_mfa_key(
+            str(app.config.get('MFA_ENCRYPTION_KEY') or ''),
+            str(app.config.get('API_KEY') or ''),
+        )
+
+    def _deliver_verification_email(account_id: str, email: str):
+        mailer = build_mailer(app.config)
+        if not mailer.is_configured():
+            return False, False
+        raw_token = store.create_auth_token(account_id, email, 'email_verify', ttl_seconds=24 * 60 * 60)
+        payload = build_verification_email(
+            email,
+            raw_token=raw_token,
+            app_origin=str(app.config.get('APP_ORIGIN') or 'http://localhost:3000'),
+        )
+        res = mailer.send(payload)
+        return res.delivered, res.configured
 
     @bp.post('/auth/register')
     def register_credentials():
@@ -183,17 +221,26 @@ def register_workspace_api(app):
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return _err('invalid_json', 'Invalid authentication payload.', 400)
-        email = str(body.get('email') or '').strip().lower()
+        email = normalize_email(body.get('email') or '')
         password = body.get('password')
         display_name = str(body.get('display_name') or '').strip()
-        if not _EMAIL_RE.fullmatch(email):
+        if not is_valid_email(email):
             return _err('invalid_email', 'Enter a valid email address.', 422, fields={'email': 'Invalid email format.'})
-        if not isinstance(password, str) or not 8 <= len(password) <= 128:
-            return _err('invalid_password', 'Choose a password between 8 and 128 characters.', 422, fields={'password': 'Password must be at least 8 characters.'})
+        pw_issue = validate_password_strength(password)
+        if pw_issue:
+            return _err('invalid_password', pw_issue, 422, fields={'password': pw_issue})
         if len(display_name) > 80:
             return _err('invalid_name', 'Display name must be 80 characters or fewer.', 422)
         token, account_id = store.register_credentials(email, password, display_name=display_name)
-        return {'token': token, 'account_id': account_id, 'email': email}, 201
+        sent, configured = _deliver_verification_email(account_id, email)
+        return {
+            'token': token,
+            'account_id': account_id,
+            'email': email,
+            'email_verified': False,
+            'verification_email_sent': sent,
+            'email_delivery_configured': configured,
+        }, 201
 
     @bp.post('/auth/login')
     def login_credentials():
@@ -202,12 +249,203 @@ def register_workspace_api(app):
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return _err('invalid_json', 'Invalid authentication payload.', 400)
-        email = str(body.get('email') or '').strip().lower()
+        email = normalize_email(body.get('email') or '')
         password = body.get('password')
-        if not _EMAIL_RE.fullmatch(email) or not isinstance(password, str) or not 1 <= len(password) <= 128:
+        if not is_valid_email(email) or not isinstance(password, str) or not 1 <= len(password) <= 128:
             return _err('invalid_credentials', 'Enter your email address and password.', 401)
-        token, account_id = store.login_credentials(email, password)
-        return {'token': token, 'account_id': account_id, 'email': email}, 200
+        outcome = store.login_credentials(
+            email,
+            password,
+            require_verified=bool(app.config.get('REQUIRE_EMAIL_VERIFICATION', False)),
+        )
+        return outcome, 200
+
+    @bp.post('/auth/mfa/verify')
+    def verify_mfa_login():
+        if not app.config.get('PASSWORD_AUTH', True):
+            return _err('password_auth_disabled', 'Password authentication is disabled on this deployment.', 403)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid verification payload.', 400)
+        challenge_token = str(body.get('challenge_token') or '').strip()
+        code = str(body.get('code') or '').strip()
+        if not challenge_token or not code or len(code) > 32:
+            return _err('invalid_mfa_code', 'Enter your 6-digit authenticator code or a recovery code.', 422)
+        result = store.verify_mfa_challenge(challenge_token, code, mfa_key=_mfa_key())
+        return result, 200
+
+    @bp.post('/auth/verify-email')
+    def confirm_email_verification():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid verification payload.', 400)
+        raw_token = str(body.get('token') or '').strip()
+        if not raw_token:
+            return _err('invalid_or_expired_token', 'A verification token is required.', 400)
+        result = store.verify_email_token(raw_token)
+        return {'ok': True, **result}, 200
+
+    @bp.post('/account/verify-email/resend')
+    def resend_email_verification():
+        user = identity()
+        if app.config['LOCAL_ACCESS'] and user['account_id'] == 'acct-local':
+            return _err('local_mode', 'Local single-owner mode does not use email verification.', 409)
+        email = user.get('email') or ''
+        if not email:
+            return _err('email_required', 'Add an email credential before requesting email verification.', 409)
+        if user.get('email_verified'):
+            return {'ok': True, 'already_verified': True, 'sent': False}, 200
+        mailer = build_mailer(app.config)
+        if not mailer.is_configured():
+            return _err(
+                'email_not_configured',
+                'Outbound email delivery is not configured on this deployment. Ask your administrator to configure CAIRN_EMAIL_PROVIDER.',
+                503,
+            )
+        sent, _ = _deliver_verification_email(user['account_id'], email)
+        if not sent:
+            return _err('email_delivery_failed', 'Unable to deliver verification email right now. Retry shortly.', 503, retryable=True)
+        return {'ok': True, 'already_verified': False, 'sent': True}, 200
+
+    @bp.post('/auth/password-reset/request')
+    def request_password_reset():
+        if not app.config.get('PASSWORD_AUTH', True):
+            return _err('password_auth_disabled', 'Password authentication is disabled on this deployment.', 403)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid password reset request.', 400)
+        email = normalize_email(body.get('email') or '')
+        if not is_valid_email(email):
+            return _err('invalid_email', 'Enter a valid email address.', 422, fields={'email': 'Invalid email format.'})
+        mailer = build_mailer(app.config)
+        if not mailer.is_configured():
+            return _err(
+                'email_not_configured',
+                'Password reset emails are unavailable because outbound email delivery is not configured on this deployment.',
+                503,
+            )
+        # Uniform response regardless of whether the email exists (anti-enumeration).
+        cred = store.find_credential_by_email(email)
+        if cred and not cred['suspended']:
+            raw_token = store.create_auth_token(cred['account_id'], cred['email'], 'password_reset', ttl_seconds=60 * 60)
+            payload = build_password_reset_email(
+                cred['email'],
+                raw_token=raw_token,
+                app_origin=str(app.config.get('APP_ORIGIN') or 'http://localhost:3000'),
+            )
+            mailer.send(payload)
+        return {
+            'ok': True,
+            'message': 'If an active workspace account matches that email address, a password reset link has been sent.',
+        }, 200
+
+    @bp.post('/auth/password-reset/confirm')
+    def confirm_password_reset():
+        if not app.config.get('PASSWORD_AUTH', True):
+            return _err('password_auth_disabled', 'Password authentication is disabled on this deployment.', 403)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid password reset payload.', 400)
+        raw_token = str(body.get('token') or '').strip()
+        new_password = body.get('password')
+        if not raw_token:
+            return _err('invalid_or_expired_token', 'A password reset token is required.', 400)
+        pw_issue = validate_password_strength(new_password)
+        if pw_issue:
+            return _err('invalid_password', pw_issue, 422, fields={'password': pw_issue})
+        outcome = store.reset_password_with_token(raw_token, new_password)
+        return {'ok': True, 'sessions_revoked': outcome['sessions_revoked']}, 200
+
+    @bp.post('/account/password')
+    def change_account_password():
+        user = identity()
+        if app.config['LOCAL_ACCESS'] and user['account_id'] == 'acct-local':
+            return _err('local_mode', 'Local single-owner mode does not use workspace passwords.', 409)
+        if not app.config.get('PASSWORD_AUTH', True):
+            return _err('password_auth_disabled', 'Password authentication is disabled on this deployment.', 403)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid password update payload.', 400)
+        current_password = str(body.get('current_password') or '')
+        new_password = body.get('new_password')
+        email = normalize_email(body.get('email') or '')
+        revoke_others = bool(body.get('revoke_other_sessions', False))
+        pw_issue = validate_password_strength(new_password)
+        if pw_issue:
+            return _err('invalid_password', pw_issue, 422, fields={'new_password': pw_issue})
+        if not user.get('has_password'):
+            if not is_valid_email(email):
+                return _err('invalid_email', 'Enter a valid email address for your workspace password.', 422, fields={'email': 'Invalid email format.'})
+        elif not current_password:
+            return _err('invalid_current_password', 'Enter your current password to confirm this change.', 422, fields={'current_password': 'Current password is required.'})
+        result = store.change_password(
+            user['account_id'],
+            current_password=current_password,
+            new_password=new_password,
+            email=email,
+            display_name=user.get('display_name') or '',
+            revoke_other_sessions=revoke_others,
+            current_session_token=request.headers.get('X-Cairn-Session', ''),
+        )
+        verification_sent = False
+        if result.get('created_credential'):
+            verification_sent, _ = _deliver_verification_email(user['account_id'], result['email'])
+        return {'ok': True, **result, 'verification_email_sent': verification_sent}, 200
+
+    @bp.post('/account/mfa/enroll')
+    def enroll_mfa():
+        user = identity()
+        if app.config['LOCAL_ACCESS'] and user['account_id'] == 'acct-local':
+            return _err('local_mode', 'Local single-owner mode does not use two-factor authentication.', 409)
+        label = user.get('email') or (user['identities'][0] if user.get('identities') else user['account_id'])
+        result = store.begin_mfa_enrollment(user['account_id'], account_label=label, mfa_key=_mfa_key())
+        return result, 200
+
+    @bp.post('/account/mfa/confirm')
+    def confirm_mfa():
+        user = identity()
+        if app.config['LOCAL_ACCESS'] and user['account_id'] == 'acct-local':
+            return _err('local_mode', 'Local single-owner mode does not use two-factor authentication.', 409)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid confirmation payload.', 400)
+        code = str(body.get('code') or '').strip()
+        if not code or len(code) > 16:
+            return _err('invalid_mfa_code', 'Enter the 6-digit code from your authenticator app.', 422)
+        result = store.confirm_mfa_enrollment(user['account_id'], code, mfa_key=_mfa_key())
+        return {'ok': True, **result}, 200
+
+    @bp.post('/account/mfa/disable')
+    def disable_mfa():
+        user = identity()
+        if app.config['LOCAL_ACCESS'] and user['account_id'] == 'acct-local':
+            return _err('local_mode', 'Local single-owner mode does not use two-factor authentication.', 409)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid payload.', 400)
+        result = store.disable_mfa(
+            user['account_id'],
+            password=str(body.get('password') or ''),
+            code=str(body.get('code') or '').strip(),
+            mfa_key=_mfa_key(),
+        )
+        return {'ok': True, **result}, 200
+
+    @bp.post('/account/mfa/recovery-codes')
+    def rotate_mfa_recovery_codes():
+        user = identity()
+        if app.config['LOCAL_ACCESS'] and user['account_id'] == 'acct-local':
+            return _err('local_mode', 'Local single-owner mode does not use two-factor authentication.', 409)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _err('invalid_json', 'Invalid payload.', 400)
+        result = store.regenerate_mfa_recovery_codes(
+            user['account_id'],
+            password=str(body.get('password') or ''),
+            code=str(body.get('code') or '').strip(),
+            mfa_key=_mfa_key(),
+        )
+        return {'ok': True, **result}, 200
 
     @bp.post('/identities')
     def link():
@@ -233,6 +471,7 @@ def register_workspace_api(app):
                 'claim_review': bool(app.config.get('FEATURE_CLAIM_REVIEW', False)),
                 'legacy_verification': True,
                 'password_auth': bool(app.config.get('PASSWORD_AUTH', True)),
+                'mfa_totp': hosted,
             },
             'dependencies': {
                 'local_scanner': (
@@ -255,6 +494,7 @@ def register_workspace_api(app):
                     if app.config.get('CAPABILITY_GITHUB_APP')
                     else 'unavailable'
                 ),
+                'email_delivery': mailer_capability_status(app.config),
                 'local_lookup': 'available',
             },
         }
@@ -272,6 +512,11 @@ def register_workspace_api(app):
             'admin': is_admin(user),
             'local': user['account_id'] == 'acct-local',
             'display_name': user.get('display_name', ''),
+            'email': user.get('email', ''),
+            'email_verified': bool(user.get('email_verified', False)),
+            'has_password': bool(user.get('has_password', False)),
+            'mfa_enabled': bool(user.get('mfa_enabled', False)),
+            'recovery_codes_remaining': int(user.get('recovery_codes_remaining', 0)),
             'identities': user['identities'],
             'allowance': store.allowance(user['account_id']),
             'capabilities': capabilities_payload(),

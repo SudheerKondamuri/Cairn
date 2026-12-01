@@ -35,7 +35,12 @@ const ERROR_MESSAGES: Record<string, string> = {
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; returnTo?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    returnTo?: string;
+    reset?: string;
+    verified?: string;
+  }>;
 }) {
   const params = await searchParams;
   const returnTo = sanitizeReturnTo(params.returnTo);
@@ -46,6 +51,12 @@ export default async function Page({
     params.error && params.error !== "session_required"
       ? ERROR_MESSAGES[params.error] || ERROR_MESSAGES.signin
       : "";
+  const entryNotice =
+    params.reset === "1"
+      ? "Your password was updated and all previous sessions were signed out. Sign in with your new password."
+      : params.verified === "1"
+        ? "Your email address is verified. Sign in to open your workspace."
+        : "";
 
   return (
     <div className={`${s.page} ${display.variable} ${body.variable}`}>
@@ -69,6 +80,7 @@ export default async function Page({
               passwordAuth={passwordAuth}
               providers={providers}
               entryError={errorMessage}
+              entryNotice={entryNotice}
             />
           </div>
           <aside className={s.art} aria-label="Workspace guide">

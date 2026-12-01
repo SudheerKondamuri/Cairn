@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "npm --prefix frontend run dev",
-    "build": "npm --prefix frontend run build",
+    "postinstall": "test -x frontend/node_modules/.bin/next || npm --prefix frontend ci --no-audit --no-fund",
+    "dev": "(test -x frontend/node_modules/.bin/next || npm --prefix frontend ci --no-audit --no-fund) && npm --prefix frontend run dev",
+    "build": "(test -x frontend/node_modules/.bin/next || npm --prefix frontend ci --no-audit --no-fund) && npm --prefix frontend run build",
     "start": "npm --prefix frontend run start",
-    "lint": "npm --prefix frontend run lint"
+    "lint": "(test -x frontend/node_modules/.bin/eslint || npm --prefix frontend ci --no-audit --no-fund) && npm --prefix frontend run lint"
   }
 }

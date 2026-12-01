@@ -16,6 +16,18 @@ import psycopg
 
 import re
 
+from core.auth_security import (
+    build_otpauth_uri,
+    decrypt_secret,
+    encrypt_secret,
+    generate_opaque_token,
+    generate_recovery_codes,
+    generate_totp_secret,
+    hash_recovery_code,
+    hash_token,
+    normalize_email,
+    verify_totp_code,
+)
 from core.comparison import compare_audits
 from core.redaction import redact_structure
 from core.result_dispatch import UnsupportedReportSchemaError, normalize_result
@@ -113,6 +125,11 @@ class WorkspaceStore:
                 )
             )
             row["identities"] = ["local:owner"]
+            row["email"] = ""
+            row["email_verified"] = False
+            row["has_password"] = False
+            row["mfa_enabled"] = False
+            row["recovery_codes_remaining"] = 0
             return row
 
     def login(self, provider, subject, *, allowed=None):
@@ -175,13 +192,15 @@ class WorkspaceStore:
             )
         return token, account
 
-    def login_credentials(self, email, password):
-        norm_email = email.strip().lower()
+    def login_credentials(self, email, password, *, require_verified: bool = False):
+        norm_email = normalize_email(email)
         with self.connect() as db:
             row = db.execute(
-                """SELECT c.account_id, c.password_hash, a.suspended
+                """SELECT c.account_id, c.password_hash, a.suspended, c.email_verified_at,
+                          COALESCE(m.enabled, FALSE) AS mfa_enabled
                    FROM cairn_credentials c
                    JOIN cairn_accounts a USING (account_id)
+                   LEFT JOIN cairn_account_mfa m USING (account_id)
                    WHERE c.email=%s""",
                 (norm_email,),
             ).fetchone()
@@ -191,6 +210,29 @@ class WorkspaceStore:
             if row[2]:
                 raise AdmissionDenied("account_unavailable")
             account = row[0]
+            verified_at = row[3]
+            mfa_enabled = bool(row[4])
+            if require_verified and verified_at is None:
+                raise AdmissionDenied("email_not_verified")
+            if mfa_enabled:
+                challenge_token = generate_opaque_token(32)
+                c_hash = hash_token(challenge_token)
+                db.execute(
+                    "DELETE FROM cairn_auth_tokens WHERE expires_at < now() OR (account_id=%s AND purpose='mfa_challenge' AND consumed_at IS NULL)",
+                    (account,),
+                )
+                db.execute(
+                    """INSERT INTO cairn_auth_tokens(token_hash, account_id, email, purpose, expires_at)
+                       VALUES (%s,%s,%s,'mfa_challenge',now() + interval '5 minutes')""",
+                    (c_hash, account, norm_email),
+                )
+                return {
+                    "mfa_required": True,
+                    "challenge_token": challenge_token,
+                    "account_id": account,
+                    "email": norm_email,
+                    "expires_in": 300,
+                }
             token = secrets.token_urlsafe(32)
             t_hash = token_hash(token)
             session_id = "ses-" + secrets.token_hex(12)
@@ -200,7 +242,403 @@ class WorkspaceStore:
                    VALUES (%s,%s,%s,now()+interval '8 hours',now())""",
                 (t_hash, session_id, account),
             )
-        return token, account
+        return {
+            "mfa_required": False,
+            "token": token,
+            "account_id": account,
+            "email": norm_email,
+            "email_verified": verified_at is not None,
+        }
+
+    def create_auth_token(
+        self,
+        account_id: str,
+        email: str,
+        purpose: str,
+        *,
+        ttl_seconds: int,
+        invalidate_existing: bool = True,
+        metadata: dict | None = None,
+    ) -> str:
+        raw = generate_opaque_token(32)
+        t_hash = hash_token(raw)
+        with self.connect() as db:
+            db.execute("DELETE FROM cairn_auth_tokens WHERE expires_at < now()")
+            if invalidate_existing:
+                db.execute(
+                    """UPDATE cairn_auth_tokens
+                       SET consumed_at=now()
+                       WHERE account_id=%s AND purpose=%s AND consumed_at IS NULL""",
+                    (account_id, purpose),
+                )
+            db.execute(
+                """INSERT INTO cairn_auth_tokens(token_hash, account_id, email, purpose, metadata, expires_at)
+                   VALUES (%s,%s,%s,%s,%s::jsonb,now() + (%s * interval '1 second'))""",
+                (t_hash, account_id, normalize_email(email), purpose, json.dumps(metadata or {}), int(ttl_seconds)),
+            )
+        return raw
+
+    def find_credential_by_email(self, email: str):
+        norm_email = normalize_email(email)
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT c.account_id, c.email, c.email_verified_at, a.suspended
+                   FROM cairn_credentials c
+                   JOIN cairn_accounts a USING (account_id)
+                   WHERE c.email=%s""",
+                (norm_email,),
+            ).fetchone()
+            if not row:
+                return None
+            return {
+                "account_id": row[0],
+                "email": row[1],
+                "email_verified": row[2] is not None,
+                "suspended": bool(row[3]),
+            }
+
+    def verify_email_token(self, raw_token: str):
+        if not raw_token or len(raw_token) > 256:
+            raise AdmissionDenied("invalid_or_expired_token")
+        t_hash = hash_token(raw_token.strip())
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT account_id, email
+                   FROM cairn_auth_tokens
+                   WHERE token_hash=%s
+                     AND purpose='email_verify'
+                     AND consumed_at IS NULL
+                     AND expires_at > now()
+                   FOR UPDATE""",
+                (t_hash,),
+            ).fetchone()
+            if not row:
+                raise AdmissionDenied("invalid_or_expired_token")
+            account_id, email = row[0], row[1]
+            db.execute(
+                "UPDATE cairn_auth_tokens SET consumed_at=now() WHERE token_hash=%s",
+                (t_hash,),
+            )
+            db.execute(
+                """UPDATE cairn_credentials
+                   SET email_verified_at=COALESCE(email_verified_at, now())
+                   WHERE account_id=%s AND email=%s""",
+                (account_id, email),
+            )
+        return {"account_id": account_id, "email": email, "email_verified": True}
+
+    def reset_password_with_token(self, raw_token: str, new_password: str):
+        if not raw_token or len(raw_token) > 256:
+            raise AdmissionDenied("invalid_or_expired_token")
+        t_hash = hash_token(raw_token.strip())
+        pw_hash = _hash_password(new_password)
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT t.account_id, t.email, a.suspended
+                   FROM cairn_auth_tokens t
+                   JOIN cairn_accounts a USING (account_id)
+                   WHERE t.token_hash=%s
+                     AND t.purpose='password_reset'
+                     AND t.consumed_at IS NULL
+                     AND t.expires_at > now()
+                   FOR UPDATE OF t""",
+                (t_hash,),
+            ).fetchone()
+            if not row:
+                raise AdmissionDenied("invalid_or_expired_token")
+            account_id, email, suspended = row[0], row[1], bool(row[2])
+            if suspended:
+                raise AdmissionDenied("account_unavailable")
+            updated = db.execute(
+                """UPDATE cairn_credentials
+                   SET password_hash=%s, password_updated_at=now()
+                   WHERE account_id=%s AND email=%s""",
+                (pw_hash, account_id, email),
+            ).rowcount
+            if updated == 0:
+                raise AdmissionDenied("invalid_or_expired_token")
+            db.execute(
+                """UPDATE cairn_auth_tokens
+                   SET consumed_at=now()
+                   WHERE account_id=%s
+                     AND purpose IN ('password_reset', 'mfa_challenge')
+                     AND consumed_at IS NULL""",
+                (account_id,),
+            )
+            revoked = db.execute(
+                "UPDATE cairn_sessions SET revoked_at=now() WHERE account_id=%s AND revoked_at IS NULL",
+                (account_id,),
+            ).rowcount
+        return {"account_id": account_id, "email": email, "sessions_revoked": int(revoked)}
+
+    def change_password(
+        self,
+        account_id: str,
+        *,
+        current_password: str = "",
+        new_password: str,
+        email: str = "",
+        display_name: str = "",
+        revoke_other_sessions: bool = False,
+        current_session_token: str = "",
+    ):
+        pw_hash = _hash_password(new_password)
+        with self.connect() as db:
+            db.execute("SELECT pg_advisory_xact_lock(43821791)")
+            cred = db.execute(
+                "SELECT email, password_hash FROM cairn_credentials WHERE account_id=%s ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
+                (account_id,),
+            ).fetchone()
+            if cred:
+                cred_email, stored_hash = cred[0], cred[1]
+                if not current_password or not _verify_password(current_password, stored_hash):
+                    raise AdmissionDenied("invalid_current_password")
+                db.execute(
+                    "UPDATE cairn_credentials SET password_hash=%s, password_updated_at=now() WHERE account_id=%s AND email=%s",
+                    (pw_hash, account_id, cred_email),
+                )
+                final_email = cred_email
+                created_new_credential = False
+            else:
+                norm_email = normalize_email(email)
+                if not norm_email:
+                    raise AdmissionDenied("email_required")
+                owner = db.execute(
+                    "SELECT account_id FROM cairn_credentials WHERE email=%s",
+                    (norm_email,),
+                ).fetchone()
+                if owner and owner[0] != account_id:
+                    raise AdmissionDenied("email_registered")
+                db.execute(
+                    """INSERT INTO cairn_credentials(email, display_name, password_hash, account_id, password_updated_at)
+                       VALUES (%s,%s,%s,%s,now())""",
+                    (norm_email, display_name.strip()[:80], pw_hash, account_id),
+                )
+                final_email = norm_email
+                created_new_credential = True
+
+            revoked = 0
+            if revoke_other_sessions and current_session_token:
+                revoked = db.execute(
+                    """UPDATE cairn_sessions
+                       SET revoked_at=now()
+                       WHERE account_id=%s AND token_hash<>%s AND revoked_at IS NULL""",
+                    (account_id, token_hash(current_session_token)),
+                ).rowcount
+        return {
+            "email": final_email,
+            "has_password": True,
+            "created_credential": created_new_credential,
+            "revoked_other_sessions": int(revoked),
+        }
+
+    def begin_mfa_enrollment(self, account_id: str, *, account_label: str, mfa_key: bytes):
+        secret = generate_totp_secret()
+        secret_enc = encrypt_secret(secret, mfa_key)
+        with self.connect() as db:
+            existing = db.execute(
+                "SELECT enabled FROM cairn_account_mfa WHERE account_id=%s FOR UPDATE",
+                (account_id,),
+            ).fetchone()
+            if existing and existing[0]:
+                raise AdmissionDenied("mfa_already_enabled")
+            db.execute(
+                """INSERT INTO cairn_account_mfa(account_id, totp_secret_enc, enabled, enrolled_at, last_used_step, updated_at)
+                   VALUES (%s,%s,FALSE,NULL,NULL,now())
+                   ON CONFLICT (account_id) DO UPDATE
+                   SET totp_secret_enc=EXCLUDED.totp_secret_enc,
+                       enabled=FALSE,
+                       enrolled_at=NULL,
+                       last_used_step=NULL,
+                       updated_at=now()""",
+                (account_id, secret_enc),
+            )
+        return {
+            "secret": secret,
+            "otpauth_uri": build_otpauth_uri(secret, account_label or account_id),
+            "digits": 6,
+            "period": 30,
+        }
+
+    def confirm_mfa_enrollment(self, account_id: str, code: str, *, mfa_key: bytes):
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT totp_secret_enc, enabled, last_used_step FROM cairn_account_mfa WHERE account_id=%s FOR UPDATE",
+                (account_id,),
+            ).fetchone()
+            if not row:
+                raise AdmissionDenied("mfa_not_started")
+            if row[1]:
+                raise AdmissionDenied("mfa_already_enabled")
+            secret = decrypt_secret(row[0], mfa_key)
+            matched_step = verify_totp_code(secret, code, last_used_step=row[2])
+            if matched_step is None:
+                raise AdmissionDenied("invalid_mfa_code")
+            plaintext_codes, hashed_rows = generate_recovery_codes(account_id)
+            db.execute(
+                """UPDATE cairn_account_mfa
+                   SET enabled=TRUE, enrolled_at=now(), last_used_step=%s, updated_at=now()
+                   WHERE account_id=%s""",
+                (matched_step, account_id),
+            )
+            db.execute("DELETE FROM cairn_mfa_recovery_codes WHERE account_id=%s", (account_id,))
+            for code_id, code_hash in hashed_rows:
+                db.execute(
+                    "INSERT INTO cairn_mfa_recovery_codes(code_id, account_id, code_hash) VALUES (%s,%s,%s)",
+                    (code_id, account_id, code_hash),
+                )
+        return {
+            "mfa_enabled": True,
+            "recovery_codes": plaintext_codes,
+            "recovery_codes_remaining": len(plaintext_codes),
+        }
+
+    def _verify_active_mfa_code_in_tx(self, db, account_id: str, code: str, *, mfa_key: bytes) -> tuple[bool, bool]:
+        """Verify either an active TOTP code (with replay guard) or an unused recovery code.
+        Returns (valid, used_recovery_code).
+        """
+        mfa_row = db.execute(
+            "SELECT totp_secret_enc, enabled, last_used_step FROM cairn_account_mfa WHERE account_id=%s FOR UPDATE",
+            (account_id,),
+        ).fetchone()
+        if not mfa_row or not mfa_row[1]:
+            return False, False
+        secret = decrypt_secret(mfa_row[0], mfa_key)
+        matched_step = verify_totp_code(secret, code, last_used_step=mfa_row[2])
+        if matched_step is not None:
+            db.execute(
+                "UPDATE cairn_account_mfa SET last_used_step=%s, updated_at=now() WHERE account_id=%s",
+                (matched_step, account_id),
+            )
+            return True, False
+        candidate_hash = hash_recovery_code(code, account_id=account_id)
+        rec = db.execute(
+            """SELECT code_id FROM cairn_mfa_recovery_codes
+               WHERE account_id=%s AND code_hash=%s AND used_at IS NULL
+               LIMIT 1 FOR UPDATE""",
+            (account_id, candidate_hash),
+        ).fetchone()
+        if rec:
+            db.execute(
+                "UPDATE cairn_mfa_recovery_codes SET used_at=now() WHERE code_id=%s",
+                (rec[0],),
+            )
+            return True, True
+        return False, False
+
+    def verify_mfa_challenge(self, challenge_token: str, code: str, *, mfa_key: bytes):
+        if not challenge_token or len(challenge_token) > 256:
+            raise AdmissionDenied("invalid_or_expired_token")
+        c_hash = hash_token(challenge_token.strip())
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT t.account_id, t.email, t.attempts, a.suspended
+                   FROM cairn_auth_tokens t
+                   JOIN cairn_accounts a USING (account_id)
+                   WHERE t.token_hash=%s
+                     AND t.purpose='mfa_challenge'
+                     AND t.consumed_at IS NULL
+                     AND t.expires_at > now()
+                   FOR UPDATE OF t""",
+                (c_hash,),
+            ).fetchone()
+            if not row:
+                raise AdmissionDenied("invalid_or_expired_token")
+            account_id, email, attempts, suspended = row[0], row[1], int(row[2]), bool(row[3])
+            if suspended:
+                raise AdmissionDenied("account_unavailable")
+            if attempts >= 5:
+                db.execute("UPDATE cairn_auth_tokens SET consumed_at=now() WHERE token_hash=%s", (c_hash,))
+                raise AdmissionDenied("mfa_challenge_locked")
+            valid, used_recovery = self._verify_active_mfa_code_in_tx(db, account_id, code, mfa_key=mfa_key)
+            if not valid:
+                next_attempts = attempts + 1
+                db.execute(
+                    """UPDATE cairn_auth_tokens
+                       SET attempts=%s,
+                           consumed_at=CASE WHEN %s >= 5 THEN now() ELSE consumed_at END
+                       WHERE token_hash=%s""",
+                    (next_attempts, next_attempts, c_hash),
+                )
+                db.commit()
+                if next_attempts >= 5:
+                    raise AdmissionDenied("mfa_challenge_locked")
+                raise AdmissionDenied("invalid_mfa_code")
+            db.execute("UPDATE cairn_auth_tokens SET consumed_at=now() WHERE token_hash=%s", (c_hash,))
+            token = secrets.token_urlsafe(32)
+            t_hash = token_hash(token)
+            session_id = "ses-" + secrets.token_hex(12)
+            db.execute("DELETE FROM cairn_sessions WHERE expires_at < now()")
+            db.execute(
+                """INSERT INTO cairn_sessions(token_hash,session_id,account_id,expires_at,last_active_at)
+                   VALUES (%s,%s,%s,now()+interval '8 hours',now())""",
+                (t_hash, session_id, account_id),
+            )
+            remaining = db.execute(
+                "SELECT count(*) FROM cairn_mfa_recovery_codes WHERE account_id=%s AND used_at IS NULL",
+                (account_id,),
+            ).fetchone()[0]
+        return {
+            "token": token,
+            "account_id": account_id,
+            "email": email,
+            "used_recovery_code": used_recovery,
+            "recovery_codes_remaining": int(remaining),
+        }
+
+    def _require_mfa_reconfirmation_in_tx(self, db, account_id: str, *, password: str = "", code: str = "", mfa_key: bytes):
+        if code:
+            valid, _ = self._verify_active_mfa_code_in_tx(db, account_id, code, mfa_key=mfa_key)
+            if valid:
+                return
+            raise AdmissionDenied("invalid_mfa_code")
+        if password:
+            cred = db.execute(
+                "SELECT password_hash FROM cairn_credentials WHERE account_id=%s ORDER BY created_at ASC LIMIT 1",
+                (account_id,),
+            ).fetchone()
+            if cred and _verify_password(password, cred[0]):
+                return
+            raise AdmissionDenied("invalid_current_password")
+        raise AdmissionDenied("mfa_confirmation_required")
+
+    def disable_mfa(self, account_id: str, *, password: str = "", code: str = "", mfa_key: bytes):
+        with self.connect() as db:
+            mfa_row = db.execute(
+                "SELECT enabled FROM cairn_account_mfa WHERE account_id=%s FOR UPDATE",
+                (account_id,),
+            ).fetchone()
+            if not mfa_row or not mfa_row[0]:
+                raise AdmissionDenied("mfa_not_enabled")
+            self._require_mfa_reconfirmation_in_tx(db, account_id, password=password, code=code, mfa_key=mfa_key)
+            db.execute("DELETE FROM cairn_mfa_recovery_codes WHERE account_id=%s", (account_id,))
+            db.execute("DELETE FROM cairn_account_mfa WHERE account_id=%s", (account_id,))
+            db.execute(
+                "UPDATE cairn_auth_tokens SET consumed_at=now() WHERE account_id=%s AND purpose='mfa_challenge' AND consumed_at IS NULL",
+                (account_id,),
+            )
+        return {"mfa_enabled": False, "recovery_codes_remaining": 0}
+
+    def regenerate_mfa_recovery_codes(self, account_id: str, *, password: str = "", code: str = "", mfa_key: bytes):
+        with self.connect() as db:
+            mfa_row = db.execute(
+                "SELECT enabled FROM cairn_account_mfa WHERE account_id=%s FOR UPDATE",
+                (account_id,),
+            ).fetchone()
+            if not mfa_row or not mfa_row[0]:
+                raise AdmissionDenied("mfa_not_enabled")
+            self._require_mfa_reconfirmation_in_tx(db, account_id, password=password, code=code, mfa_key=mfa_key)
+            plaintext_codes, hashed_rows = generate_recovery_codes(account_id)
+            db.execute("DELETE FROM cairn_mfa_recovery_codes WHERE account_id=%s", (account_id,))
+            for code_id, code_hash in hashed_rows:
+                db.execute(
+                    "INSERT INTO cairn_mfa_recovery_codes(code_id, account_id, code_hash) VALUES (%s,%s,%s)",
+                    (code_id, account_id, code_hash),
+                )
+        return {
+            "recovery_codes": plaintext_codes,
+            "recovery_codes_remaining": len(plaintext_codes),
+        }
 
     def link_identity(self, account, provider, subject):
         with self.connect() as db:
@@ -243,13 +681,27 @@ class WorkspaceStore:
                     ).fetchall()
                 ]
                 cred_rows = db.execute(
-                    "SELECT email, display_name FROM cairn_credentials WHERE account_id=%s ORDER BY created_at ASC",
+                    "SELECT email, display_name, email_verified_at FROM cairn_credentials WHERE account_id=%s ORDER BY created_at ASC",
                     (row["account_id"],),
                 ).fetchall()
-                email_ids = [f"email:{em}" for em, _ in cred_rows]
+                email_ids = [f"email:{em}" for em, _, _ in cred_rows]
                 row["identities"] = email_ids + oauth_ids
+                row["email"] = cred_rows[0][0] if cred_rows else ""
+                row["has_password"] = bool(cred_rows)
+                row["email_verified"] = bool(cred_rows and cred_rows[0][2] is not None)
                 if cred_rows and cred_rows[0][1]:
                     row["display_name"] = cred_rows[0][1]
+                mfa_row = db.execute(
+                    "SELECT enabled FROM cairn_account_mfa WHERE account_id=%s",
+                    (row["account_id"],),
+                ).fetchone()
+                row["mfa_enabled"] = bool(mfa_row and mfa_row[0])
+                row["recovery_codes_remaining"] = int(
+                    db.execute(
+                        "SELECT count(*) FROM cairn_mfa_recovery_codes WHERE account_id=%s AND used_at IS NULL",
+                        (row["account_id"],),
+                    ).fetchone()[0]
+                )
             return row
 
     def logout(self, token):
@@ -1528,10 +1980,32 @@ class WorkspaceStore:
                 (account,),
             )
             projects = [dict(zip([c.name for c in proj_rows.description], r)) for r in proj_rows.fetchall()]
+            cred_meta = db.execute(
+                "SELECT email, email_verified_at FROM cairn_credentials WHERE account_id=%s ORDER BY created_at ASC LIMIT 1",
+                (account,),
+            ).fetchone()
+            mfa_meta = db.execute(
+                "SELECT enabled, enrolled_at FROM cairn_account_mfa WHERE account_id=%s",
+                (account,),
+            ).fetchone()
+            rec_remaining = db.execute(
+                "SELECT count(*) FROM cairn_mfa_recovery_codes WHERE account_id=%s AND used_at IS NULL",
+                (account,),
+            ).fetchone()[0]
             return {
                 "export_version": 1,
                 "exported_at": datetime.now(timezone.utc).isoformat(),
-                "account": {**acct, "identities": identities},
+                "account": {
+                    **acct,
+                    "identities": identities,
+                    "security": {
+                        "has_password": bool(cred_meta),
+                        "email_verified": bool(cred_meta and cred_meta[1] is not None),
+                        "mfa_enabled": bool(mfa_meta and mfa_meta[0]),
+                        "mfa_enrolled_at": mfa_meta[1] if (mfa_meta and mfa_meta[0]) else None,
+                        "recovery_codes_remaining": int(rec_remaining),
+                    },
+                },
                 "projects": projects,
                 "sessions": sessions,
                 "investigations": investigations,
@@ -1584,6 +2058,9 @@ class WorkspaceStore:
             db.execute("DELETE FROM cairn_projects WHERE owner_account_id=%s", (account,))
             db.execute("DELETE FROM cairn_advisory_cache WHERE account_id=%s", (account,))
             db.execute("DELETE FROM cairn_allowance_requests WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_auth_tokens WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_mfa_recovery_codes WHERE account_id=%s", (account,))
+            db.execute("DELETE FROM cairn_account_mfa WHERE account_id=%s", (account,))
             db.execute("DELETE FROM cairn_credentials WHERE account_id=%s", (account,))
             db.execute(
                 "DELETE FROM cairn_report_turns WHERE investigation_id IN (SELECT investigation_id FROM cairn_web_jobs WHERE account_id=%s)",

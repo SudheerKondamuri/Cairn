@@ -138,11 +138,16 @@
 }
 .providerNote {
   border-top: 1px solid var(--rule);
-  margin-top: 23px;
-  padding-top: 15px;
+  margin-top: 22px;
+  padding-top: 14px;
   color: var(--app-muted);
   font-size: 13px;
   line-height: 1.5;
+  display: grid;
+  gap: 8px;
+}
+.providerNote p {
+  margin: 0;
 }
 .divider {
   display: flex;
@@ -203,6 +208,96 @@
 }
 .page :global(.inline-alert) {
   margin-block: 12px;
+}
+.auxRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: -2px;
+  margin-bottom: 4px;
+}
+.auxLink {
+  font-size: 13px;
+  font-weight: 560;
+  color: #166e60;
+  text-decoration: none;
+}
+.auxLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.helperText {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--app-muted);
+}
+.statusNotice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid #96c5b7;
+  background: #e9f5f0;
+  color: #10372d;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.statusNotice strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.infoBanner {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background: var(--app-surface);
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.secondaryAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 9px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--app-line);
+  background: var(--app-surface);
+  color: var(--app-text);
+  font:
+    600 14px/1.4 var(--font-body),
+    sans-serif;
+  cursor: pointer;
+  text-decoration: none;
+}
+.secondaryAction:hover {
+  border-color: var(--app-text);
+}
+.codeInput {
+  letter-spacing: 0.14em;
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+.inlineIcon {
+  display: inline;
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+.fullWidth {
+  width: 100%;
+}
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  text-decoration: none;
 }
 .art {
   position: relative;

@@ -38,6 +38,7 @@ def _reset_schema():
     with psycopg.connect(DSN) as db:
         db.execute(
             """DROP TABLE IF EXISTS
+               cairn_mfa_recovery_codes, cairn_account_mfa, cairn_auth_tokens, cairn_credentials,
                cairn_deletion_receipts, cairn_advisory_cache, cairn_comparisons, cairn_shares,
                cairn_triage_events, cairn_findings, cairn_source_revisions, cairn_projects,
                cairn_guest_cleanup, cairn_report_turns, cairn_admin_audit,

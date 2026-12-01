@@ -128,6 +128,14 @@ export async function POST(
     projectCreate ||
     (path.length === 1 && path[0] === "admin") ||
     (path.length === 2 && path[0] === "account" && path[1] === "allowance-requests") ||
+    (path.length === 3 &&
+      path[0] === "account" &&
+      path[1] === "verify-email" &&
+      path[2] === "resend") ||
+    (path.length === 3 &&
+      path[0] === "account" &&
+      path[1] === "mfa" &&
+      ["enroll", "confirm", "disable", "recovery-codes"].includes(path[2])) ||
     (path.length === 2 && path[0] === "chat" && path[1] === "test-endpoint") ||
     (path.length === 2 && path[0] === "sessions" && path[1] === "revoke-others");
   const jobAction =

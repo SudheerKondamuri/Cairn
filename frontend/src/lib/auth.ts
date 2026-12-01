@@ -15,12 +15,14 @@ export type Capabilities = {
     claim_review: boolean;
     legacy_verification: boolean;
     password_auth?: boolean;
+    mfa_totp?: boolean;
   };
   dependencies: {
     local_scanner: CapabilityState;
     cloud_isolation: CapabilityState;
     configured_model: CapabilityState;
     github_app: CapabilityState;
+    email_delivery?: CapabilityState;
     local_lookup: CapabilityState;
   };
 };
@@ -30,6 +32,11 @@ export type Account = {
   admin: boolean;
   local?: boolean;
   display_name?: string;
+  email?: string;
+  email_verified?: boolean;
+  has_password?: boolean;
+  mfa_enabled?: boolean;
+  recovery_codes_remaining?: number;
   identities: string[];
   allowance: {
     limit: number | null;
@@ -47,6 +54,18 @@ export function passwordAuthEnabled(): boolean {
   return (process.env.CAIRN_PASSWORD_AUTH || "true").toLowerCase() !== "false";
 }
 
+export function emailDeliveryEnabled(): boolean {
+  const provider = (process.env.CAIRN_EMAIL_PROVIDER || "none").trim().toLowerCase();
+  if (provider === "console") return true;
+  if (provider === "smtp") {
+    return Boolean(
+      (process.env.CAIRN_SMTP_HOST || "").trim() &&
+        (process.env.CAIRN_EMAIL_FROM || "").trim(),
+    );
+  }
+  return false;
+}
+
 export function defaultCapabilitiesFromEnv(): Capabilities {
   const local = process.env.CAIRN_ACCESS_MODE === "local";
   return {
@@ -60,6 +79,7 @@ export function defaultCapabilitiesFromEnv(): Capabilities {
       ),
       legacy_verification: true,
       password_auth: passwordAuthEnabled(),
+      mfa_totp: !local,
     },
     dependencies: {
       local_scanner: ["1", "true", "yes"].includes(
@@ -69,12 +89,19 @@ export function defaultCapabilitiesFromEnv(): Capabilities {
         : local
           ? "unavailable"
           : "disabled_by_policy",
-      cloud_isolation: process.env.CELESTO_API_TOKEN ? "available" : "unavailable",
+      cloud_isolation:
+        process.env.CELESTO_API_KEY || process.env.CELESTO_API_TOKEN
+          ? "available"
+          : "unavailable",
       configured_model:
         process.env.CAIRN_CHAT_BASE_URL && process.env.CAIRN_CHAT_MODEL
           ? "available"
           : "unavailable",
-      github_app: process.env.GITHUB_APP_ID ? "available" : "unavailable",
+      github_app:
+        process.env.GITHUB_APP_SLUG || process.env.GITHUB_APP_ID
+          ? "available"
+          : "unavailable",
+      email_delivery: emailDeliveryEnabled() ? "available" : "unavailable",
       local_lookup: "available",
     },
   };
