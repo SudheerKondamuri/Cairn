@@ -3,6 +3,7 @@ import "@fontsource-variable/schibsted-grotesk";
 import "@fontsource-variable/manrope";
 import "./globals.css";
 import "./workspace.css";
+import "./workbench.css";
 
 export const metadata: Metadata = {
   title: "Cairn — Security Claim Verification & Source Audits",

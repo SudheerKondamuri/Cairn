@@ -1,9 +1,51 @@
 # Cairn Implementation Progress & Checkpoint
 
-- **Current Phase:** Release 1.1 — **Staging Acceptance & Stabilization** (**Container Verification Complete; Staging Host Gate Pending**)
+- **Current Phase:** Release 1.2 · Batch 1 — **Precision Workbench: Application Experience Redesign** (**Implemented & Verified in Dev Preview; Awaiting Owner Approval Before Batch 2**)
 - **Reviewed Upstream Commit:** `542c880c149a4b3ff7a7c87af9249bde37f6194c` (`refs/heads/main`)
-- **Last Updated:** Release 1.1 stabilization checkpoint (`docs/RELEASE_1_1_ACCEPTANCE.md`)
-- **Next Authorized Step:** **Execute live Docker Compose + PostgreSQL 16 Staging Host Acceptance Gate (`docs/RELEASE_1_1_ACCEPTANCE.md` & `docs/MILESTONE4_RELEASE_HANDOFF.md`), then await explicit owner authorization before starting any post-Release-1 roadmap phase.**
+- **Last Updated:** Release 1.2 · Batch 1 handoff (`WorkspaceShell`, `WorkspaceDashboard`, `workbench.css`, `workbench-overview.ts`)
+- **Next Authorized Step:** **Owner review and approval of Batch 1 visual and UX direction (6 rendered screenshots below) before starting Batch 2 (authenticated sub-pages redesign) or staging host acceptance.**
+
+---
+
+## 0. Release 1.2 · Batch 1 Handoff Summary (Precision Workbench)
+
+### Files Created / Modified
+- **Created:**
+  - `frontend/src/app/workbench.css` — Dedicated Precision Workbench application design system (warm-stone light theme, neutral-charcoal dark theme, shell, collapsible sidebar, contextual topbar, overview summary strip, dense reviews table, mobile stacked list, intentional empty state, reduced-motion rules, and legacy `--app-*` token bridge for sub-routes).
+  - `frontend/src/lib/workbench-overview.ts` — Pure helper module separating execution status (`classifyExecutionStatus`) from evidence outcome (`classifyOutcome`), workflow classification (`classifyWorkflow`), non-fabricated real-data metric aggregation (`computeOverviewMetrics`), intentional empty workspace gating (`isEmptyWorkspaceState`), compact revision/time/allowance formatters, and contextual breadcrumb builder (`buildWorkbenchBreadcrumbs`).
+  - `frontend/src/app/design-preview/workbench/page.tsx` — Strictly dev-only (`if (process.env.NODE_ENV === "production") notFound();`) preview route rendering the production `WorkspaceShell` and `WorkspaceDashboard` with clearly bannered local fixture data (`state=empty` and `state=populated`) so Batch 1 visual acceptance screenshots could be verified without a live PostgreSQL/Flask backend in this container.
+  - `frontend/tests/release12_batch1.test.ts` — 5 unit tests verifying execution/outcome separation, real-data metric computation, attention flagging, empty-state gating, revision chips, and breadcrumbs.
+- **Modified:**
+  - `frontend/src/app/layout.tsx` — Imported `./workbench.css` after `./workspace.css`.
+  - `frontend/src/components/workspace-shell.tsx` — Rebuilt authenticated shell with persistent collapsible sidebar (`236px` expanded / `60px` icon-only rail with accessible tooltips & `localStorage` persistence), grouped navigation (`Workspace`, `Reference`, `Account`), compact sidebar footer allowance indicator, mobile slide-in drawer, and `52px` contextual header (breadcrumbs, restrained neutral `+ New review` menu, compact theme toggle, top-right Account controls popover). Unauthenticated public pages (`/examples`, `/guide`, `/privacy`, `/shared/*`) preserve their existing public companion chrome.
+  - `frontend/src/components/workspace-dashboard.tsx` — Reconstructed workspace overview with separate intentional first-time empty state (no empty tables, search bars, dashed boxes, or zero-count cards) and populated Precision Workbench overview (intro header with single primary emerald `Audit a repository` CTA + secondary `Verify a finding`, 4-column hairline summary strip, asymmetric `minmax(0, 1fr) 296px` layout with dense 7-column Recent Reviews table separating Execution and Outcome, mobile stacked review list below `640px`, and right contextual rail for Projects, Open by ID, and honest Environment readiness).
+  - `frontend/src/app/workspace/page.tsx` — Updated to render the reconstructed `WorkspaceDashboard` with `.wb-alert` connection error banner and removed redundant bottom "Connected accounts" panel (connections live in `/workspace/settings`).
+
+### Design System Decisions
+- **Light Theme:** Warm off-white working canvas (`#faf9f7`), subtle stone sidebar (`#f3f2ee`), crisp white elevated surfaces (`#ffffff`), hairline architectural borders (`#e4e2dc`), near-black graphite primary typography (`#141514`), muted emerald primary accent (`#146c5b`).
+- **Dark Theme:** Neutral charcoal canvas (`#0f1011`), stepped sidebar (`#141517`) and surface (`#181a1c`) levels, subtle graphite hairlines (`#26282b`), high-contrast `#f1f2f4` primary typography, restrained `#1f8a73` / `#5cd3b6` emerald accents — zero muddy green-tinted backgrounds, no glassmorphism, no gratuitous gradients.
+- **Typography & Geometry:** Preserves Cairn's `Schibsted Grotesk Variable` display/UI sans and `JetBrains Mono` monospace (used selectively for `inv-*` IDs, 7-char revision chips, and repo paths), restrained `4px–8px` corner radii, hairline separation instead of card-in-card nesting, and single focal emerald action per viewport (`Audit a repository`).
+- **Execution vs. Outcome Integrity:** Table columns, mobile cards, and helper logic keep run lifecycle (`Queued`, `Running`, `Completed`, `Failed`, `Cancelled`) strictly separate from evidence findings (`Findings observed`, `Vulnerability verified`, `Supported`, `No findings in assessed checks`, `Incomplete coverage`, `Pending`).
+
+### Preserved Baseline (Release 1.1)
+- Public landing page (`/`), Cairn mark/wordmark, public routes (`/examples`, `/guide`, `/privacy`, `/shared/*`), backend Flask API, Next.js BFF contracts, database schema/migrations (`001..009`), authentication/authorization redirects (`/workspace` -> `307 /sign-in?error=session_required`), `HistoryRow` exports, capability reporting, and root `/package.json` remain intact and unmodified.
+
+### Verification Results
+- **Verified in Container:**
+  - Frontend unit tests: `28/28` PASS (`milestone1..4` + `release12_batch1.test.ts`).
+  - Python unit tests: `16/16` PASS (`test_milestone3_auth_lifecycle.py` + `test_milestone4_release_integrity.py`).
+  - TypeScript (`npm --prefix frontend run typecheck`), ESLint (`lint_applet`), and Next.js production standalone build (`compile_applet`): all PASS with `0` errors.
+  - Browser interaction & responsive verification (Playwright against dev-only `/design-preview/workbench`): `0` console/page errors; `0px` horizontal document overflow across all 5 required viewports (`1920×1080`, `1440×900`, `1280×800`, `768×900`, `390×844`); `0px` table clipping at `1440×900` expanded; sidebar collapse/expand (`236px` ↔ `60px`), `+ New review` and `Account controls` popovers (`Escape` close), theme toggle + `localStorage` persistence, table search filter, and mobile navigation drawer all verified; `/` returns `200`, `/workspace` returns `307` to `/sign-in?error=session_required`.
+- **Rendered Acceptance Screenshots (Local Dev Preview Fixtures — `.aistudio/artifacts/computer_use/`):**
+  1. Empty workspace — light theme: `.aistudio/artifacts/computer_use/wb-empty-light.png`
+  2. Empty workspace — dark theme: `.aistudio/artifacts/computer_use/wb-empty-dark.png`
+  3. Populated workspace — light theme: `.aistudio/artifacts/computer_use/wb-populated-light.png`
+  4. Populated workspace — dark theme: `.aistudio/artifacts/computer_use/wb-populated-dark.png`
+  5. Collapsed sidebar (`60px` rail): `.aistudio/artifacts/computer_use/wb-collapsed-sidebar.png`
+  6. Mobile workspace (`390×844`): `.aistudio/artifacts/computer_use/wb-mobile-workspace.png`
+- **Known Limitations / Infrastructure-Blocked Checks:**
+  - PostgreSQL, Flask, and Docker are not installed in this container, so authenticated `/workspace` E2E verification against live persisted database records could not be executed here; rendered screenshots were captured via the production-gated dev route `/design-preview/workbench` using clearly labeled local fixture data.
+  - Authenticated sub-pages (`/workspace/projects`, `/workspace/audits`, `/workspace/verifications`, `/workspace/activity`, `/workspace/settings`) inherit the new shell and refreshed neutral surface tokens (`--app-*` bridge) but their internal layouts are intentionally deferred to Batch 2 pending owner approval.
 
 ---
 
@@ -14,8 +56,9 @@ Status legend per `docs/product/PRODUCT_SPEC.md`:
 
 | Module / Capability | Status | Evidence / Notes |
 | --- | --- | --- |
+| Release 1.2 · Batch 1 Precision Workbench shell, design tokens, empty & populated workspace overview (`WorkspaceShell`, `WorkspaceDashboard`, `workbench.css`) | **Verified** (Live DB E2E **Blocked** in container) | All 6 visual states inspected via Playwright (`0` console errors, `0px` overflow at `1920`/`1440`/`1280`/`768`/`390`), `5/5` Batch 1 unit tests PASS; dev preview fixtures used because Flask/PostgreSQL are unavailable in container. |
 | Public landing (`/`), `/examples`, `/examples/[slug]`, `/guide`, `/privacy`, legacy `308` redirects | **Verified** | HTTP `200`/`308`, `0px` overflow at `1440x900` & `390x844`, WCAG 2.2 AA clean, `/privacy` updated to Release 1.1 accurate copy. |
-| Design system cohesion (cool-neutral + emerald-graphite tokens, light/dark themes, reduced motion) | **Verified** | Verified across `/`, `/examples`, `/examples/northstar-config-audit`, `/guide`, `/privacy`, `/sign-in`, `/forgot-password`, `/reset-password`, `/verify-email`. |
+| Design system cohesion (cool-neutral + emerald-graphite tokens, light/dark themes, reduced motion) | **Verified** | Verified across `/`, `/examples`, `/examples/northstar-config-audit`, `/guide`, `/privacy`, `/sign-in`, `/forgot-password`, `/reset-password`, `/verify-email`, and Precision Workbench shell/overview. |
 | Frontend security headers (`CSP`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, no `X-Powered-By`), capability reporting & standalone build | **Verified** | Checked live on `http://localhost:3000/api/health` and `/api/session` (placeholder sentinel filtering verified); `npm --prefix frontend audit --omit=dev` = `0` vulnerabilities. |
 | Deterministic static analyzer (`CFG-ENV-FILE`, `SRC-FLASK-COOKIE`, `SRC-EXPRESS-COOKIE`, `CFG-TLS-VERIFY`, `CFG-KEY-MATERIAL`, `DEP-ADVISORY`) & honest coverage | **Verified** | Pure-Python tests (`tests/test_milestone4_release_integrity.py`) and frontend coverage tests (`frontend/tests/milestone1.test.ts`) pass. |
 | Revision comparison & finding triage BFF proxies (`/api/workspace/audits/[id]/compare`, `/api/workspace/audits/[id]/findings/[findingId]`) | **Verified** (E2E DB run **Blocked** in container) | Added missing BFF routes in Release 1.1 with auth, origin, body-size, and HTTP `409` optimistic-lock forwarding; live unauthenticated `401` and unit tests pass; authenticated E2E requires staging Flask + PostgreSQL. |
