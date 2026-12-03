@@ -4,6 +4,9 @@ import "@fontsource-variable/manrope";
 import "./globals.css";
 import "./workspace.css";
 import "./workbench.css";
+import "./app-system.css";
+import "./app-legacy.css";
+import { display, body, mono } from "@/lib/public-fonts";
 
 export const metadata: Metadata = {
   title: "Cairn — Security Claim Verification & Source Audits",
@@ -31,7 +34,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body>
+      <body className={`${display.variable} ${body.variable} ${mono.variable}`}>
         {children}
       </body>
     </html>
