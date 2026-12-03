@@ -1886,3 +1886,97 @@ html:has(.workbench) body {
     transition: none !important;
   }
 }
+
+/* Signed-in workspace shares the public site's type and cool mineral palette. */
+.wb-brand-wordmark, .wb-section-head h2, .review-launch h1 { font-family: var(--font-display), var(--body); }
+.wb-main { margin-inline: auto; padding-inline: clamp(16px,3vw,58px); }
+.wb-nav-link { min-height: 42px; font-size: 14px; }
+.wb-section-head h2 { font-size: 22px; letter-spacing: -.035em; }
+.review-launch { display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; position: relative; isolation: isolate; overflow: hidden; border-radius: 10px; background: #122e29; color: #edf8f1; }
+.review-launch-copy { padding: clamp(26px,3.4vw,66px); z-index: 1; }
+.review-launch h1 { font-size: clamp(40px,4.5vw,80px); line-height: 1.02; letter-spacing: -.055em; font-weight: 500; margin: 0; color: inherit; }
+.review-launch-copy p { max-width: 37ch; font-size: clamp(15px,1.1vw,19px); line-height: 1.55; color: #c4d9cf; margin: 18px 0 24px; }
+.review-launch-action { display: inline-flex; gap: 20px; align-items: center; background: #d4f3df; color: #102c24; padding: 13px 19px; border-radius: 5px; font-weight: 700; }
+.review-launch-action:hover { background: #fff; }
+.review-launch-art { align-self: stretch; display: grid; place-items: center; background-image: repeating-linear-gradient(30deg,transparent 0 31px,#b8dfc710 31px 32px),repeating-linear-gradient(-30deg,transparent 0 31px,#b8dfc710 31px 32px); mask-image: linear-gradient(90deg, transparent, black 14%); }
+.review-launch-art img { width: 85%; max-width: 400px; height: auto; }
+.review-paths { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 16px 0 clamp(32px,3vw,54px); border-block: 1px solid var(--wb-border-strong); }
+.review-paths a { display: flex; align-items: center; gap: 16px; padding: 20px 12px; color: var(--wb-text); }
+.review-paths a + a { padding-left: 26px; border-left: 1px solid var(--wb-border-strong); }
+.review-paths a:hover { background: var(--wb-surface-subtle); }
+.review-paths svg { width: 20px; color: var(--wb-accent-text); flex-shrink: 0; }
+.review-paths svg:last-child { margin-left: auto; width: 16px; }
+.review-paths strong, .review-paths small { display: block; }
+.review-paths strong { font-size: 17px; }
+.review-paths small { color: var(--wb-text-secondary); font-size: 13px; margin-top: 4px; }
+@media (max-width:640px) {
+  .review-launch { grid-template-columns: 1fr; }
+  .review-launch-copy { padding: 26px 20px; }
+  .review-launch-art { position: absolute; right: -18px; top: -12px; width: 95px; opacity: .38; z-index: -1; }
+  .review-paths { grid-template-columns: 1fr; }
+  .review-paths a, .review-paths a + a { padding: 14px 4px; border-left: 0; }
+  .review-paths a + a { border-top: 1px solid var(--wb-border); }
+}
+.wb-overview-grid > section, .wb-mobile-review-head { min-width: 0; }
+.wb-mobile-review-link { grid-template-columns: minmax(0, 1fr); }
+.wb-mobile-review-head .wb-review-title { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .review-launch-art { display: none; }
+}
+
+.overview-heading { display:flex; align-items:center; justify-content:space-between; gap:24px; flex-wrap:wrap; padding:10px 0 28px; margin-bottom:26px; border-bottom:1px solid var(--wb-border-strong); }
+.overview-heading h1,.claim-intake .page-heading h1 { font:500 clamp(34px,3vw,52px)/1.05 var(--font-display),sans-serif; letter-spacing:-.045em; margin:0; }
+.overview-heading nav { display:flex; align-items:center; flex-wrap:wrap; gap:18px; font-size:14px; }
+.overview-heading nav>a:hover { text-decoration:underline; }
+.overview-utility { border-top:1px solid var(--wb-border); color:var(--wb-text-secondary); }
+.overview-utility summary { padding:12px 0; font-size:14px; cursor:pointer; }
+.claim-intake .page-heading { padding:8px 0 25px; border-bottom:1px solid var(--wb-border-strong); margin-bottom:24px; }
+.claim-intake .submission-layout { display:grid; grid-template-columns:minmax(0,2.3fr) minmax(215px,1fr); gap:clamp(18px,3vw,46px); align-items:start; }
+.claim-intake .workspace-entry { min-width:0; padding:clamp(16px,2.3vw,36px); border:1px solid var(--wb-border); border-radius:8px; background:var(--wb-surface); }
+.claim-intake .workspace-entry>h2,.claim-intake .submission-aside h2,.decision-evidence h2 { font:500 24px/1.2 var(--font-display),sans-serif; letter-spacing:-.035em; }
+.claim-intake .detail-tabs { flex-wrap:wrap; margin:12px 0 24px; }
+.claim-intake .submission-aside { border:0; border-top:3px solid var(--wb-accent); background:var(--wb-surface-subtle); padding:22px; }
+.verdict-guide dt { font-weight:700; margin-top:18px; }
+.verdict-guide dd { margin:3px 0 0; color:var(--wb-text-secondary); }
+.claim-decision { background:var(--wb-surface,#fff); border:1px solid var(--wb-border,#ccd5cf); border-radius:10px; overflow:hidden; margin:14px 0 20px; }
+.claim-decision>header,.claim-decision>.decision-claim,.decision-revision { background:#14342e; color:#e4f3eb; padding-inline:clamp(16px,2.5vw,42px); }
+.claim-decision>header { display:flex; justify-content:space-between; align-items:center; gap:10px; padding-top:22px; }
+.claim-caption { font-size:13px; color:#c1d9cd; margin:0 0 5px; }
+.claim-decision h1 { font:500 clamp(36px,4vw,60px)/1.05 var(--font-display),sans-serif; letter-spacing:-.045em; color:inherit; margin:0; }
+.claim-decision header a { color:#dbf1e5; display:inline-flex; align-items:center; gap:7px; font-size:13px; }
+.claim-decision>.decision-claim { margin:0; padding-block:14px; font-size:clamp(16px,1.5vw,22px); overflow-wrap:anywhere; }
+.decision-revision { padding-block:12px 20px; display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 14px; border-top:1px solid #426257; font-size:13px; }
+.decision-revision code { color:#c4e6d4; font-size:12px; overflow-wrap:anywhere; }
+.decision-evidence { padding:clamp(16px,2vw,32px); }
+.decision-evidence h2 { margin:0 0 8px; }
+.decision-evidence .evidence-catalog-list { margin-top:14px; }
+.decision-evidence .evidence-catalog-item { overflow-wrap:anywhere; }
+.decision-evidence pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.decision-notes { overflow-wrap:anywhere; }
+@media(max-width:760px){.claim-intake .submission-layout {grid-template-columns:minmax(0,1fr)} .overview-heading{gap:16px} .claim-decision>header{align-items:flex-start} .claim-decision header a{padding-top:4px} }
+@media(max-width:560px) {
+  .wb-breadcrumbs > span:not(:last-child), .wb-breadcrumbs .wb-crumb-sep { display:none !important; }
+  .wb-mobile-trigger { flex-shrink:0; }
+}
+
+/* Verdict tone shows how decisive the evidence is, not whether the outcome is good or bad:
+   a claim may describe either a vulnerability or a fix, so "supported" carries no polarity. */
+.claim-decision { --tone: #f0c674; }
+.claim-decision[data-tone="decisive"] { --tone: #7fe0c2; }
+.claim-decision > header { box-shadow: inset 0 4px 0 var(--tone); }
+.claim-caption { display:flex; align-items:center; gap:8px; }
+.claim-caption::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--tone); }
+
+/* Report actions: destructive action sits last and reads as destructive. */
+.workbench .report-actions .danger-text-button { margin-left:auto; color:var(--wb-danger); }
+.workbench .report-actions .danger-text-button:hover { color:var(--wb-danger); text-decoration:underline; }
+@media(max-width:600px){ .workbench .report-actions .danger-text-button { margin-left:0; } }
+
+/* Report conversation controls inside the signed-in shell (legacy styles were scoped to .workspace only). */
+.workbench .report-conversation-form :is(textarea, select) {
+  min-height:44px; width:100%; padding:10px 12px; border:1px solid var(--wb-border-strong); border-radius:var(--wb-radius-sm);
+  background:var(--wb-surface); color:var(--wb-text); font:14px/1.5 var(--font-body), var(--body), sans-serif;
+}
+.workbench .report-conversation-form textarea { resize:vertical; min-height:88px; }
+.workbench .report-conversation-form textarea::placeholder { color:var(--wb-text-tertiary); opacity:1; }
+.workbench .report-conversation-form :is(textarea, select):focus-visible { outline:2px solid var(--wb-accent); outline-offset:1px; border-color:var(--wb-accent); }
