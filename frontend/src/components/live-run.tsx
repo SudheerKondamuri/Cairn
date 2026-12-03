@@ -57,6 +57,11 @@ export function LiveRun({
   const halted = !live;
   const events = data.events || [];
   const legacy = progress.workflowKind === "legacy_verification";
+  const depMode = (data.manifest as { dependency_mode?: string } | null)?.dependency_mode;
+  const networkLabel =
+    depMode === "controlled_network"
+      ? "Open for the whole run"
+      : "Off for the whole run";
   const sandbox = [...events]
     .reverse()
     .map((e) => e.message.match(/\bsbx-[a-z0-9-]+/i)?.[0])
@@ -222,7 +227,7 @@ export function LiveRun({
             {legacy && (
               <>
                 <div><dt>Isolation</dt><dd>Celesto Firecracker microVM</dd></div>
-                <div><dt>Network</dt><dd>Egress off during probe</dd></div>
+                <div><dt>Network</dt><dd>{networkLabel}</dd></div>
                 <div><dt>Guest</dt><dd className="lr-mono">{sandbox || "Not created yet"}</dd></div>
                 <div>
                   <dt>Cleanup</dt>
