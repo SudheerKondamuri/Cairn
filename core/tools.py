@@ -20,7 +20,7 @@ class ToolExecutionError(RuntimeError):
 
 @dataclass
 class InvestigationBudget:
-    max_tool_calls: int = 8
+    max_tool_calls: int = 35
     max_requests: int = 4
     deadline_s: float = 150.0
     started_at: float = field(default_factory=time.monotonic)
