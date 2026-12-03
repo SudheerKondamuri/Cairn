@@ -308,8 +308,8 @@ export function ReportView({
                     {report.dependencies?.network_during_install_allowed == null
                       ? "Not recorded"
                       : report.dependencies.network_during_install_allowed
-                        ? "Allowed · registry downloads"
-                        : "Blocked · offline"}
+                        ? "Open for the whole run · no registry limit"
+                        : "Off for the whole run"}
                   </dd>
                 </div>
                 <div>
@@ -354,8 +354,10 @@ export function ReportView({
                     <dt>Network policy</dt>
                     <dd>
                       {report.lifecycle.network_policy === "enforced_offline"
-                        ? "Offline · egress blocked during the probe"
-                        : report.lifecycle.network_policy || "Not recorded"}
+                        ? "Off for the whole run"
+                        : report.lifecycle.network_policy === "controlled_network"
+                          ? "Open for the whole run · no registry limit"
+                          : report.lifecycle.network_policy || "Not recorded"}
                     </dd>
                   </div>
                   <div><dt>Guest</dt><dd className="rp-mono">{report.lifecycle.sandbox_name}</dd></div>
