@@ -435,15 +435,7 @@ export function ClaimReviewIntake({
   return (
     <div className="submission-layout">
       <form className="content-panel workspace-entry" onSubmit={submit}>
-        <div className="detail-label">One-claim verification</div>
-        <h2>Verify a security report or single claim</h2>
-        <p>
-          Check one specific claim against static source rules, a saved audit
-          finding, or recorded CI checks. Outcomes stay explicit:{" "}
-          <strong>Supported</strong>, <strong>Contradicted</strong>, or{" "}
-          <strong>Insufficient evidence</strong>.
-        </p>
-
+        <h2>Evidence source</h2>
         <div className="detail-tabs" role="tablist" aria-label="Evidence source">
           <button
             type="button"
@@ -818,20 +810,11 @@ export function ClaimReviewIntake({
 
       <aside className="submission-aside">
         <h2>How verdicts work</h2>
-        <ul>
-          <li>
-            <strong>Supported:</strong> Deterministic check directly observed the
-            asserted condition in the specified file.
-          </li>
-          <li>
-            <strong>Contradicted:</strong> Complete AST inspection observed only the
-            explicit safe opposite literal across that file.
-          </li>
-          <li>
-            <strong>Insufficient evidence:</strong> Syntax failure, spread/dynamic
-            expression, conflicting branches, missing file, or green CI checks alone.
-          </li>
-        </ul>
+        <dl className="verdict-guide">
+          <dt>Supported</dt><dd>The recorded observation matches the claim.</dd>
+          <dt>Contradicted</dt><dd>The check found direct evidence of the opposite condition.</dd>
+          <dt>Insufficient evidence</dt><dd>The available evidence leaves the claim unresolved.</dd>
+        </dl>
         {!isLocal && (
           <p className="field-hint">
             Uses 1 run unit. Saved reports remain readable for 30 days.
