@@ -233,7 +233,7 @@ function ActivityInner({
                     </td>
                     <td data-label="Job state">
                       <span className={`status-badge ${row.status}`}>
-                        {row.status}
+                        {row.status ? row.status.charAt(0).toUpperCase() + row.status.slice(1) : ""}
                       </span>
                     </td>
                     <td data-label="Outcome">
