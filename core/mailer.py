@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from email.message import EmailMessage
 import logging
+import os
 import smtplib
 from typing import Any
 from urllib.parse import quote, urlparse
@@ -46,7 +47,12 @@ def sanitize_app_origin(raw: str) -> str:
     parsed = urlparse(origin)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return "http://localhost:3000"
-    if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1"):
+    allow_insecure = os.getenv("CAIRN_ALLOW_INSECURE_HTTP", "").strip().lower() == "true"
+    if (
+        parsed.scheme == "http"
+        and not allow_insecure
+        and parsed.hostname not in ("localhost", "127.0.0.1")
+    ):
         raise ValueError("Public CAIRN_APP_ORIGIN must use https.")
     return f"{parsed.scheme}://{parsed.netloc}"
 
