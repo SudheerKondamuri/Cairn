@@ -146,10 +146,9 @@ export function appOrigin() {
   if (
     process.env.CAIRN_ACCESS_MODE === "local" ||
     url.protocol === "https:" ||
-    (
-      url.protocol === "http:" &&
-      ["localhost", "127.0.0.1"].includes(url.hostname)
-    )
+    (url.protocol === "http:" &&
+      (["localhost", "127.0.0.1"].includes(url.hostname) ||
+        process.env.CAIRN_ALLOW_INSECURE_HTTP === "true"))
   )
     return url.origin;
   throw new Error("Public origin requires HTTPS");
