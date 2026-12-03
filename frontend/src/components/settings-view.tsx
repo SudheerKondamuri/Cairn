@@ -390,7 +390,7 @@ export function SettingsView({
           </button>
           <button
             type="button"
-            className="subtle-button"
+            className="subtle-button danger-button"
             onClick={() => {
               setDeleteOpen(!deleteOpen);
               setLifecycleErr("");
