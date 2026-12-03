@@ -2309,7 +2309,7 @@
 }
 
 .workspace-entry { display:grid; gap:1rem; align-items:start; max-width:52rem; }
-.workspace-entry label:not(.checkbox-field) { display:grid; gap:.4rem; font-weight:550; }
+.workspace-entry label:not(.checkbox-field):not(.checkbox-label) { display:grid; gap:.4rem; font-weight:550; }
 .workspace-entry label.checkbox-field { display:flex; align-items:flex-start; gap:10px; font-weight:450; line-height:1.5; }
 .workspace-entry .checkbox-field input[type="checkbox"] { width:18px; height:18px; margin-top:3px; flex-shrink:0; padding:0; }
 .workspace-entry :is(textarea,input:not([type="checkbox"]),select) { width:100%; padding:.7rem; color:var(--app-text); background:var(--app-surface); border:1px solid var(--app-line); border-radius:6px; font:inherit; }
