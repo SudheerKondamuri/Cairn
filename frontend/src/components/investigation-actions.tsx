@@ -126,17 +126,7 @@ export function InvestigationActions({
           >
             {cancelRequested ? "Cancellation pending" : "Cancel investigation"}
           </button>
-        ) : (
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            aria-expanded={deleteConfirmOpen}
-            onClick={() => setDeleteConfirmOpen((open) => !open)}
-          >
-            Delete report
-          </button>
-        )}
+        ) : null}
         {status === "completed" && (isReport(result) || isApplicationAudit(result) || isClaimReview(result)) && (
           <>
             <a
@@ -176,6 +166,17 @@ export function InvestigationActions({
         <button type="button" className="text-button" onClick={copyDiagnostics}>
           Copy diagnostics
         </button>
+        {!active && (
+          <button
+            type="button"
+            className="text-button danger-text-button"
+            disabled={busy}
+            aria-expanded={deleteConfirmOpen}
+            onClick={() => setDeleteConfirmOpen((open) => !open)}
+          >
+            Delete report
+          </button>
+        )}
       </div>
       {deleteConfirmOpen && !active && (
         <div className="inline-alert" role="region" aria-label="Confirm report deletion">
