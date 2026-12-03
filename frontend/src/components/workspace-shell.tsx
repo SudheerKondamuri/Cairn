@@ -642,17 +642,6 @@ export function WorkspaceShell({
                       aria-label="Start a review"
                     >
                       <Link
-                        href="/workspace/audits/new"
-                        className="wb-popover-item"
-                        onClick={() => setNewMenuOpen(false)}
-                      >
-                        <FileSearch size={15} aria-hidden="true" />
-                        <span className="wb-popover-item-copy">
-                          <strong>Audit a repository</strong>
-                          <span>Static checks &amp; revision diff</span>
-                        </span>
-                      </Link>
-                      <Link
                         href="/workspace/verifications/new"
                         className="wb-popover-item"
                         onClick={() => setNewMenuOpen(false)}
@@ -661,6 +650,17 @@ export function WorkspaceShell({
                         <span className="wb-popover-item-copy">
                           <strong>Verify a finding</strong>
                           <span>Single-claim source or CI check</span>
+                        </span>
+                      </Link>
+                      <Link
+                        href="/workspace/audits/new"
+                        className="wb-popover-item"
+                        onClick={() => setNewMenuOpen(false)}
+                      >
+                        <FileSearch size={15} aria-hidden="true" />
+                        <span className="wb-popover-item-copy">
+                          <strong>Audit a repository</strong>
+                          <span>Static checks &amp; revision diff</span>
                         </span>
                       </Link>
                     </div>
