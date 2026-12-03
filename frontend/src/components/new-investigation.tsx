@@ -519,9 +519,9 @@ export function NewInvestigation({
                 <div className="lv-field">
                   <label htmlFor="lv-deps">Dependencies</label>
                   <select id="lv-deps" value={mode} onChange={(e) => setMode(e.target.value)}>
-                    <option value="controlled_network">Install from registries inside Celesto</option>
-                    <option value="offline">Offline · no downloads</option>
-                    <option value="prebuilt">Prebuilt image</option>
+                    <option value="controlled_network">Open network for the whole run · no registry limit</option>
+                    <option value="offline">Network off for the whole run · no downloads</option>
+                    <option value="prebuilt">Prebuilt image · no installs · network off for the whole run</option>
                   </select>
                 </div>
               </div>
@@ -588,7 +588,7 @@ export function NewInvestigation({
                   <dt>Isolation</dt>
                   <dd>
                     <span className="lv-summary-main">Celesto Firecracker microVM</span>
-                    <span className="lv-summary-sub">Egress off during the probe · guest deleted after the run</span>
+                    <span className="lv-summary-sub">{mode === "controlled_network" ? "Network open for the whole run" : "Network off for the whole run"} · guest deleted after the run</span>
                   </dd>
                 </div>
               </dl>
@@ -663,7 +663,7 @@ export function NewInvestigation({
         <p className="lv-eyebrow">Inside the chamber</p>
         <h2>What happens after launch</h2>
         <ol className="lv-flow">
-          <li><strong>Sandbox boot</strong><span>A fresh Celesto Firecracker guest starts with egress disabled.</span></li>
+          <li><strong>Sandbox boot</strong><span>A fresh Celesto Firecracker guest starts. Its network setting is fixed for the whole run.</span></li>
           <li><strong>Dependencies</strong><span>The archive is staged and packages are installed under your policy.</span></li>
           <li><strong>Application</strong><span>The app starts on guest loopback; its port is discovered automatically.</span></li>
           <li><strong>Claim review</strong><span>The agent inspects source and replays the claim with a harmless marker.</span></li>
