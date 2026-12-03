@@ -326,62 +326,86 @@ export function NewInvestigation({
       setBusy(false);
     }
   }
+  const steps = ["Report & source", "Runtime", "Review & launch"];
+  const sourceLabel =
+    sourceType === "github_app"
+      ? connectedRepo?.full_name || "Connected repository"
+      : sourceType === "github"
+        ? githubUrl || "Public repository"
+        : file?.name || "Source archive";
   return (
-    <>
-      <Link className="back-link" href="/workspace">
-        <ArrowLeft size={15} />
-        Investigations
-      </Link>
-      <div className="page-heading">
-        <div>
-          <h2>Source-based investigation</h2>
-          <p>Supply the source and tell Cairn what to investigate.</p>
-        </div>
-      </div>
-      <ol className="form-progress">
-        {["Report & source", "Runtime", "Review & submit"].map(
-          (label, index) => (
+    <div className="lv-layout">
+      <div className="lv-main">
+        <ol className="lv-steps" aria-label="Verification steps">
+          {steps.map((label, index) => (
             <li
               key={label}
-              className={
-                index === step ? "current" : index < step ? "done" : ""
-              }
+              className={index === step ? "is-current" : index < step ? "is-done" : ""}
+              aria-current={index === step ? "step" : undefined}
             >
-              <span>{index < step ? <Check size={14} /> : index + 1}</span>
-              {label}
+              <span className="lv-step-num" aria-hidden="true">
+                {index < step ? <Check size={13} /> : `0${index + 1}`}
+              </span>
+              <span className="lv-step-label">{label}</span>
             </li>
-          ),
-        )}
-      </ol>
-      <div className="submission-layout">
-        <div className="submission-form">
+          ))}
+        </ol>
+
+        <section className="lv-card" aria-labelledby="lv-step-title">
           {step === 0 && (
             <>
-              <h2>What needs to be verified?</h2>
-              <label htmlFor="claim">Vulnerability report</label>
-              <textarea
-                id="claim"
-                rows={9}
-                maxLength={20_000}
-                value={report}
-                onChange={(e) => setReport(e.target.value)}
-                placeholder="Describe the suspected behavior, affected route or package, and the conditions needed to reproduce it."
-              />
-              <div className="field-hint">
-                {report.length.toLocaleString()} / 20,000 characters
+              <div className="lv-card-head">
+                <div>
+                  <p className="lv-eyebrow">Step 01</p>
+                  <h2 id="lv-step-title">What should Cairn reproduce?</h2>
+                </div>
+                <button type="button" className="lv-example" disabled={busy} onClick={example}>
+                  <FileArchive size={16} aria-hidden="true" />
+                  <span>
+                    <strong>Load the Northstar example</strong>
+                    <small>Command injection · Python · owned sample</small>
+                  </span>
+                </button>
               </div>
-              <label htmlFor="source-type">Source location</label>
-              <select
-                id="source-type"
-                value={sourceType}
-                onChange={(e) => setSourceType(e.target.value)}
-              >
-                <option value="upload">Upload archive</option>
-                {!isLocal && (
-                  <option value="github_app">Connected GitHub repository</option>
-                )}
-                <option value="github">Public GitHub repository</option>
-              </select>
+
+              <div className="lv-field">
+                <label htmlFor="claim">Vulnerability report</label>
+                <textarea
+                  id="claim"
+                  rows={8}
+                  maxLength={20_000}
+                  value={report}
+                  onChange={(e) => setReport(e.target.value)}
+                  placeholder="Describe the suspected behavior, the affected route or package, and the conditions needed to reproduce it."
+                />
+                <span className="lv-hint lv-count">{report.length.toLocaleString()} / 20,000</span>
+              </div>
+
+              <div className="lv-field">
+                <span className="lv-label" id="source-type-label">Source</span>
+                <div className="lv-segment" role="radiogroup" aria-labelledby="source-type-label">
+                  {[
+                    { id: "upload", label: "Upload archive", icon: Upload },
+                    ...(!isLocal ? [{ id: "github_app", label: "Connected GitHub", icon: GitBranch }] : []),
+                    { id: "github", label: "Public GitHub URL", icon: GitBranch },
+                  ].map((opt) => {
+                    const Icon = opt.icon;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={sourceType === opt.id}
+                        onClick={() => setSourceType(opt.id)}
+                      >
+                        <Icon size={15} aria-hidden="true" />
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {sourceType === "github_app" ? (
                 <ConnectedRepoPicker
                   githubAvailable={githubAvailable}
@@ -391,209 +415,219 @@ export function NewInvestigation({
                   onChangeRef={setConnectedRef}
                 />
               ) : sourceType === "github" ? (
-                <div className="github-fields">
-                  <label htmlFor="github-url">Public repository URL</label>
-                  <input
-                    id="github-url"
-                    type="url"
-                    value={githubUrl}
-                    onChange={(e) => setGithubUrl(e.target.value)}
-                    placeholder="https://github.com/owner/repository"
-                  />
-                  <label htmlFor="github-ref">Branch, tag, or commit · optional</label>
-                  <input
-                    id="github-ref"
-                    placeholder="Default branch"
-                    value={githubRef}
-                    onChange={(e) => setGithubRef(e.target.value)}
-                    maxLength={200}
-                  />
-                  <p className="field-hint">
-                    Import limit: 10 MiB compressed. Use a commit for
-                    reproducible source. Repository access does not grant
-                    permission to investigate it.
+                <div className="lv-grid-2">
+                  <div className="lv-field">
+                    <label htmlFor="github-url">Public repository URL</label>
+                    <input
+                      id="github-url"
+                      type="url"
+                      value={githubUrl}
+                      onChange={(e) => setGithubUrl(e.target.value)}
+                      placeholder="https://github.com/owner/repository"
+                    />
+                  </div>
+                  <div className="lv-field">
+                    <label htmlFor="github-ref">Branch, tag, or commit · optional</label>
+                    <input
+                      id="github-ref"
+                      placeholder="Default branch"
+                      value={githubRef}
+                      onChange={(e) => setGithubRef(e.target.value)}
+                      maxLength={200}
+                    />
+                  </div>
+                  <p className="lv-hint lv-span">
+                    Import limit 10 MiB compressed. Pin a commit for a reproducible run.
                   </p>
                 </div>
               ) : (
-                <>
-                  <label htmlFor="source">Source archive</label>
-                  <div className="file-drop">
-                    <Upload size={26} />
-                    <strong>
-                      {file ? file.name : "Choose a .tar.gz source archive"}
-                    </strong>
-                    <span>
+                <label className={`lv-drop ${file ? "has-file" : ""}`} htmlFor="source">
+                  <span className="lv-drop-icon" aria-hidden="true">
+                    {file ? <Check size={18} /> : <Upload size={18} />}
+                  </span>
+                  <span className="lv-drop-copy">
+                    <strong>{file ? file.name : "Choose a .tar.gz source archive"}</strong>
+                    <small>
                       {file
-                        ? `${(file.size / 1024).toFixed(1)} KiB`
-                        : "Maximum 10 MiB. Do not include credentials or private keys."}
-                    </span>
-                    <input
-                      id="source"
-                      type="file"
-                      accept=".tar.gz,.tgz,application/gzip"
-                      onChange={(e) => {
-                        setFile(e.target.files?.[0] || null);
-                        setError("");
-                      }}
-                    />
-                  </div>
-                </>
+                        ? `${(file.size / 1024).toFixed(1)} KiB · ready to stage`
+                        : "Up to 10 MiB. Leave out credentials and private keys."}
+                    </small>
+                  </span>
+                  <span className="lv-drop-action">{file ? "Replace" : "Browse"}</span>
+                  <input
+                    id="source"
+                    type="file"
+                    className="sr-only"
+                    accept=".tar.gz,.tgz,application/gzip"
+                    onChange={(e) => {
+                      setFile(e.target.files?.[0] || null);
+                      setError("");
+                    }}
+                  />
+                </label>
               )}
-              <button type="button" className="text-button" disabled={busy} onClick={example}>
-                Use the owned Northstar example
-              </button>
             </>
           )}
+
           {step === 1 && (
             <>
-              <h2>How does the subject run?</h2>
-              <div className="field-grid">
-                <label>
-                  Runtime
-                  <select
-                    value={runtime}
-                    onChange={(e) => setRuntime(e.target.value)}
-                  >
+              <div className="lv-card-head">
+                <div>
+                  <p className="lv-eyebrow">Step 02</p>
+                  <h2 id="lv-step-title">How does the application run?</h2>
+                </div>
+              </div>
+              <div className="lv-grid-2">
+                <div className="lv-field">
+                  <label htmlFor="lv-runtime">Runtime</label>
+                  <select id="lv-runtime" value={runtime} onChange={(e) => setRuntime(e.target.value)}>
                     <option value="python">Python</option>
                     <option value="node">Node.js</option>
                     <option value="go">Go</option>
                   </select>
-                </label>
-                <label>
-                  Subject type
-                  <select
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                  >
+                </div>
+                <div className="lv-field">
+                  <label htmlFor="lv-subject">Subject type</label>
+                  <select id="lv-subject" value={subject} onChange={(e) => setSubject(e.target.value)}>
                     <option value="http_app">HTTP application</option>
-                    <option value="package_harness">
-                      Package test harness
-                    </option>
+                    <option value="package_harness">Package test harness</option>
                   </select>
-                </label>
+                </div>
               </div>
-              <label htmlFor="argv">
-                {subject === "http_app" ? "Startup" : "Test"} arguments · JSON
-                array
-              </label>
-              <textarea
-                id="argv"
-                className="code-input"
-                rows={3}
-                value={argv}
-                onChange={(e) => setArgv(e.target.value)}
-              />
-              <p className="field-hint">
-                Arguments are passed separately. HTTP port is auto-detected dynamically from guest sockets. Choose a runtime available in your sandbox image.
-              </p>
-              <label>
-                Working directory
-                <input
-                  value={directory}
-                  onChange={(e) => setDirectory(e.target.value)}
-                  maxLength={200}
+              <div className="lv-field">
+                <label htmlFor="argv">
+                  {subject === "http_app" ? "Start command" : "Test command"} · JSON array
+                </label>
+                <textarea
+                  id="argv"
+                  className="lv-code"
+                  rows={2}
+                  value={argv}
+                  onChange={(e) => setArgv(e.target.value)}
+                  spellCheck={false}
                 />
-              </label>
+                <span className="lv-hint">
+                  Arguments are passed separately, never through a shell. The HTTP port is
+                  discovered from the guest&apos;s listening sockets.
+                </span>
+              </div>
+              <div className="lv-grid-2">
+                <div className="lv-field">
+                  <label htmlFor="lv-dir">Working directory</label>
+                  <input id="lv-dir" value={directory} onChange={(e) => setDirectory(e.target.value)} maxLength={200} />
+                </div>
+                <div className="lv-field">
+                  <label htmlFor="lv-deps">Dependencies</label>
+                  <select id="lv-deps" value={mode} onChange={(e) => setMode(e.target.value)}>
+                    <option value="controlled_network">Install from registries inside Celesto</option>
+                    <option value="offline">Offline · no downloads</option>
+                    <option value="prebuilt">Prebuilt image</option>
+                  </select>
+                </div>
+              </div>
               {subject === "http_app" && (
-                <details className="port-override-disclosure" style={{ marginBlock: "8px 16px" }}>
-                  <summary style={{ cursor: "pointer", fontSize: "13px", color: "var(--app-muted)" }}>
-                    Port configuration (auto-detected by default)
-                  </summary>
-                  <div style={{ marginTop: "10px", padding: "12px", background: "var(--app-surface-subtle, rgba(0,0,0,0.03))", borderRadius: "6px" }}>
-                    <label style={{ fontSize: "13px", display: "block" }}>
-                      Override HTTP port (optional)
-                      <input
-                        type="number"
-                        min={1}
-                        max={65535}
-                        placeholder="Leave blank for automatic port discovery"
-                        value={port}
-                        onChange={(e) => setPort(e.target.value)}
-                        style={{ marginTop: "4px" }}
-                      />
-                    </label>
-                    <p className="field-hint" style={{ marginTop: "4px" }}>
-                      Cairn automatically scans listening sockets in the Celesto guest (/proc/net/tcp). Set this only if your app binds to multiple ports and you need to force a specific one.
-                    </p>
+                <details className="lv-disclosure">
+                  <summary>Port override · auto-detected by default</summary>
+                  <div className="lv-field">
+                    <label htmlFor="lv-port">HTTP port</label>
+                    <input
+                      id="lv-port"
+                      type="number"
+                      min={1}
+                      max={65535}
+                      placeholder="Leave blank for automatic discovery"
+                      value={port}
+                      onChange={(e) => setPort(e.target.value)}
+                    />
+                    <span className="lv-hint">
+                      Cairn reads /proc/net/tcp inside the guest. Set this only when the app
+                      listens on several ports.
+                    </span>
                   </div>
                 </details>
               )}
-              <label>
-                Dependencies
-                <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                  <option value="controlled_network">Install from package registries inside Celesto</option>
-                  <option value="offline">
-                    Offline · no dependency downloads
-                  </option>
-                  <option value="prebuilt">Prebuilt image</option>
-                </select>
+              <label className="checkbox-label">
+                <input type="checkbox" checked={scripts} onChange={(e) => setScripts(e.target.checked)} />
+                Allow package installation scripts inside the sandbox
               </label>
-              <label><input type="checkbox" checked={scripts} onChange={(e) => setScripts(e.target.checked)} /> Allow package installation scripts inside the sandbox</label>
-              <p className="field-hint">
-                Python installs requirements.txt (including Flask); Node installs package.json dependencies; Go downloads go.mod modules. Networking stays enabled for this sandbox in download mode.
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <div className="lv-card-head">
+                <div>
+                  <p className="lv-eyebrow">Step 03</p>
+                  <h2 id="lv-step-title">Ready to launch</h2>
+                </div>
+              </div>
+              <dl className="lv-summary">
+                <div>
+                  <dt>Source</dt>
+                  <dd>
+                    <span className="lv-summary-main">{sourceLabel}</span>
+                    <span className="lv-summary-sub">
+                      {sourceType === "github_app"
+                        ? connectedRef || connectedRepo?.default_branch || "Default branch"
+                        : sourceType === "github"
+                          ? githubRef || "Default branch"
+                          : `${((file?.size || 0) / 1024).toFixed(1)} KiB archive`}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Runtime</dt>
+                  <dd>
+                    <span className="lv-summary-main">
+                      {runtime} · {subject === "http_app" ? "HTTP application" : "Package harness"}
+                    </span>
+                    <span className="lv-summary-sub lv-mono">{argv}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Isolation</dt>
+                  <dd>
+                    <span className="lv-summary-main">Celesto Firecracker microVM</span>
+                    <span className="lv-summary-sub">Egress off during the probe · guest deleted after the run</span>
+                  </dd>
+                </div>
+              </dl>
+              <div className="lv-field">
+                <span className="lv-label">Report</span>
+                <p className="lv-report">{report}</p>
+              </div>
+              <details className="lv-disclosure">
+                <summary>Runtime manifest</summary>
+                <pre className="lv-pre">{JSON.stringify(manifest(), null, 2)}</pre>
+              </details>
+              <label className="checkbox-label">
+                <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+                I own this source or have permission to investigate it.
+              </label>
+              <p className="lv-hint">
+                {isLocal
+                  ? "Source archives are removed after sandbox execution. Reports stay available for 30 days."
+                  : "This run uses one investigation from your allowance. Source archives are removed after execution."}
               </p>
             </>
           )}
-          {step === 2 && (
-            <>
-              <h2>Ready for investigation?</h2>
-              <div className="review-source">
-                {sourceType === "github_app" ? <GitBranch size={24} /> : <FileArchive size={24} />}
-                <div>
-                  <strong>
-                    {sourceType === "github_app"
-                      ? connectedRepo?.full_name
-                      : sourceType === "github"
-                        ? githubUrl
-                        : file?.name}
-                  </strong>
-                  <span>
-                    {sourceType === "github_app"
-                      ? connectedRef || connectedRepo?.default_branch || "Default branch"
-                      : sourceType === "github"
-                        ? githubRef || "Default branch"
-                        : `${((file?.size || 0) / 1024).toFixed(1)} KiB`}
-                  </span>
-                </div>
-              </div>
-              <h3>Claim</h3>
-              <p className="readable-pre">{report}</p>
-              <details className="manifest-review">
-                <summary>Review the runtime manifest</summary>
-                <pre>{JSON.stringify(manifest(), null, 2)}</pre>
-              </details>
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={confirmed}
-                  onChange={(e) => setConfirmed(e.target.checked)}
-                />
-                I own this source or have permission to investigate it.
-              </label>
-              <div className="notice">
-                {isLocal
-                  ? "Source archives are removed after sandbox execution. Reports and evidence remain accessible for 30 days."
-                  : "This run uses one investigation from your allowance. Source archives are removed after execution."}
-              </div>
-            </>
-          )}
+
           {error && (
-            <div className="form-error" role="alert">
-              {error}
+            <div className="inline-alert" role="alert">
+              <p>{error}</p>
               {uncertain && (
-                <>
-                  <p>
-                    Do not submit again until you have checked whether the job
-                    was accepted.
-                  </p>
+                <p>
+                  Don&apos;t submit again until you&apos;ve checked whether the job was accepted.{" "}
                   <Link href="/workspace">Check investigations</Link>
-                </>
+                </p>
               )}
             </div>
           )}
-          <div className="form-actions">
-            {step > 0 && (
+
+          <div className="lv-actions">
+            {step > 0 ? (
               <button
+                type="button"
                 className="subtle-button"
                 disabled={busy || uncertain}
                 onClick={() => {
@@ -601,42 +635,44 @@ export function NewInvestigation({
                   setError("");
                 }}
               >
+                <ArrowLeft size={16} aria-hidden="true" />
                 Back
               </button>
-            )}
+            ) : <span />}
             {step < 2 ? (
-              <button className="button primary-button" disabled={busy} onClick={next}>
+              <button type="button" className="button primary-button" disabled={busy} onClick={next}>
                 Continue
-                <ArrowRight size={17} />
+                <ArrowRight size={16} aria-hidden="true" />
               </button>
             ) : (
               <button
+                type="button"
                 className="button primary-button"
                 disabled={!confirmed || busy || uncertain}
                 onClick={submit}
               >
-                {busy ? "Submitting once…" : "Start investigation"}
-                <ArrowRight size={17} />
+                {busy ? "Launching once…" : "Launch verification"}
+                <ArrowRight size={16} aria-hidden="true" />
               </button>
             )}
           </div>
-        </div>
-        <aside className="submission-aside">
-          <h2>Evidence starts here.</h2>
-          <p>
-            A useful report describes one testable behavior. Include the
-            affected path, input, and expected result.
-          </p>
-          <ul>
-            <li>Source runs inside a Celesto guest.</li>
-            <li>Positive findings need an independent marker recheck.</li>
-            <li>A negative result is limited to tested conditions.</li>
-          </ul>
-          <Link href="/examples/northstar-vulnerable">
-            See a completed investigation <ArrowRight size={15} />
-          </Link>
-        </aside>
+        </section>
       </div>
-    </>
+
+      <aside className="lv-aside" aria-label="How a live verification works">
+        <p className="lv-eyebrow">Inside the chamber</p>
+        <h2>What happens after launch</h2>
+        <ol className="lv-flow">
+          <li><strong>Sandbox boot</strong><span>A fresh Celesto Firecracker guest starts with egress disabled.</span></li>
+          <li><strong>Dependencies</strong><span>The archive is staged and packages are installed under your policy.</span></li>
+          <li><strong>Application</strong><span>The app starts on guest loopback; its port is discovered automatically.</span></li>
+          <li><strong>Claim review</strong><span>The agent inspects source and replays the claim with a harmless marker.</span></li>
+          <li><strong>Independent check</strong><span>The control plane sends a fresh token to confirm the marker, then deletes the guest.</span></li>
+        </ol>
+        <Link className="lv-aside-link" href="/examples/northstar-vulnerable">
+          See a completed verification <ArrowRight size={14} aria-hidden="true" />
+        </Link>
+      </aside>
+    </div>
   );
 }
