@@ -3,10 +3,7 @@ import Link from "next/link";
 import {
   ArrowDownToLine,
   ArrowLeft,
-  CheckCircle2,
   FileCode2,
-  HelpCircle,
-  ShieldAlert,
 } from "lucide-react";
 import { verdictLabel, type ClaimReview } from "@/lib/reports";
 import { CodeProse } from "./code-prose";
@@ -22,13 +19,6 @@ export function ClaimReviewView({
   download: string;
   back?: string;
 }) {
-  const verdictClass =
-    review.verdict === "supported"
-      ? "failed"
-      : review.verdict === "contradicted"
-        ? "completed"
-        : "neutral";
-
   const isCiCheckEvidence =
     review.predicate.rule_id.toLowerCase().includes("github") ||
     review.predicate.rule_id.toLowerCase().includes("ci");
@@ -65,41 +55,27 @@ export function ClaimReviewView({
         )}
       </div>
 
-      <div className="report-hero">
-        <div className="report-hero-meta">
-          <span className={`status-badge ${verdictClass}`}>
-            {review.verdict === "supported" ? (
-              <ShieldAlert size={14} aria-hidden="true" />
-            ) : review.verdict === "contradicted" ? (
-              <CheckCircle2 size={14} aria-hidden="true" />
-            ) : (
-              <HelpCircle size={14} aria-hidden="true" />
-            )}{" "}
-            {verdictLabel(review.verdict)}
-          </span>
-          <span className={provenanceClass}>{provenanceLabel}</span>
-          <span className="hero-meta-dot">·</span>
-          <span>Claim review{reviewId ? ` · ${reviewId}` : ""}</span>
-          {review.subject.resolved_sha && (
-            <>
-              <span className="hero-meta-dot">·</span>
-              <span className="font-mono">
-                {review.subject.resolved_sha.slice(0, 12)}
-              </span>
-            </>
-          )}
+      <article
+        className="claim-decision"
+        data-tone={
+          review.verdict === "supported" || review.verdict === "contradicted"
+            ? "decisive"
+            : "unresolved"
+        }
+      >
+        <header>
+          <div><p className="claim-caption">Verification verdict</p>
+            <h1>{verdictLabel(review.verdict)}</h1></div>
+          <a href={download} download><ArrowDownToLine size={15} aria-hidden="true" /> Download JSON</a>
+        </header>
+        <p className="decision-claim">{review.claim}</p>
+        <div className="decision-revision">
+          <strong>Reviewed revision</strong>
+          <span>{review.subject.repository || review.subject.display_name}</span>
+          {review.subject.resolved_sha && <code>Commit {review.subject.resolved_sha}</code>}
+          {review.subject.content_digest && <code>SHA-256 {review.subject.content_digest}</code>}
+          {!review.subject.resolved_sha && !review.subject.content_digest && <span>Revision unavailable</span>}
         </div>
-
-        <div className="report-hero-row">
-          <h1>{verdictLabel(review.verdict)}</h1>
-          <a className="subtle-button" href={download} download>
-            <ArrowDownToLine size={15} aria-hidden="true" />
-            Download JSON
-          </a>
-        </div>
-
-        <p className="report-hero-summary">{review.summary}</p>
-
         {review.claim_binding && !review.claim_binding.bound && (
           <div className="inline-warning" role="status">
             <strong>Claim does not reference the selected audit finding</strong>
@@ -107,55 +83,9 @@ export function ClaimReviewView({
           </div>
         )}
 
-        <div className="finding-metrics-grid">
-          <div>
-            <span className="metric-label">Predicate rule</span>
-            <span className="metric-value font-mono">
-              {review.predicate.rule_id} ({review.predicate.condition})
-            </span>
-          </div>
-          <div>
-            <span className="metric-label">Target path</span>
-            <span className="metric-value font-mono">
-              {review.predicate.path}
-            </span>
-          </div>
-          <div>
-            <span className="metric-label">Subject</span>
-            <span className="metric-value">
-              {review.subject.repository || review.subject.display_name}
-            </span>
-          </div>
-          <div>
-            <span className="metric-label">Digest</span>
-            <span className="metric-value font-mono">
-              {review.subject.content_digest
-                ? `${review.subject.content_digest.slice(0, 16)}…`
-                : review.subject.resolved_sha
-                  ? review.subject.resolved_sha.slice(0, 16)
-                  : "Not snapshot-hashed"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <section className="content-panel" style={{ marginTop: "20px" }}>
-        <h2>Submitted claim assertion</h2>
-        <p className="preserve-lines">{review.claim}</p>
-        {review.private_report_text && (
-          <details style={{ marginTop: "12px" }}>
-            <summary style={{ cursor: "pointer", fontWeight: 600 }}>
-              Attached security report text ({review.private_report_text.length.toLocaleString()} chars)
-            </summary>
-            <pre className="readable-pre" style={{ marginTop: "10px" }}>
-              <code>{review.private_report_text}</code>
-            </pre>
-          </details>
-        )}
-      </section>
-
-      <section className="content-panel" style={{ marginTop: "20px" }}>
-        <h2>Recorded evidence ({review.evidence.length})</h2>
+        <section className="decision-evidence">
+          <h2>Recorded evidence ({review.evidence.length})</h2>
+          <span className={provenanceClass}>{provenanceLabel}</span>
         {review.evidence.length === 0 ? (
           <p>
             No matching literal or ambiguity record was observed at{" "}
@@ -191,6 +121,23 @@ export function ClaimReviewView({
               </div>
             ))}
           </div>
+        )}
+      </section>
+      </article>
+      <section className="content-panel decision-notes">
+        <h2>Review details</h2>
+        <p><CodeProse text={review.summary} /></p>
+        <p><code>{review.predicate.rule_id}</code> · <code>{review.predicate.condition}</code> · <code>{review.predicate.path}</code></p>
+        {reviewId && <small>Review {reviewId}</small>}
+        {review.private_report_text && (
+          <details style={{ marginTop: "12px" }}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+              Attached security report text ({review.private_report_text.length.toLocaleString()} chars)
+            </summary>
+            <pre className="readable-pre" style={{ marginTop: "10px" }}>
+              <code>{review.private_report_text}</code>
+            </pre>
+          </details>
         )}
       </section>
 
