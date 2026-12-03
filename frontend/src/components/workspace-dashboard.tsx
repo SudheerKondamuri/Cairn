@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,7 +9,7 @@ import {
   FileSearch,
   RefreshCw,
   Search,
-  ShieldCheck,
+  BookOpen,
 } from "lucide-react";
 import { useRemote } from "@/lib/use-remote";
 import {
@@ -19,10 +20,8 @@ import {
   classifyExecutionStatus,
   classifyOutcome,
   classifyWorkflow,
-  computeOverviewMetrics,
   formatCompactTimestamp,
   formatRevisionRef,
-  isEmptyWorkspaceState,
   reviewDetailHref,
   type HistoryRow,
 } from "@/lib/workbench-overview";
@@ -68,6 +67,8 @@ function LiveWorkspaceDashboard() {
       loading={activity.loading && !activity.data}
       refreshing={activity.loading}
       error={activity.error}
+      projectsError={projects.error}
+      projectsLoading={projects.loading && !projects.data}
       healthError={health.error}
       updated={activity.updated}
       query={query}
@@ -180,6 +181,8 @@ function WorkspaceOverviewContent({
   loading,
   refreshing,
   error,
+  projectsError,
+  projectsLoading,
   healthError,
   updated,
   query,
@@ -200,6 +203,8 @@ function WorkspaceOverviewContent({
   loading: boolean;
   refreshing: boolean;
   error: string;
+  projectsError?: string;
+  projectsLoading?: boolean;
   healthError: string;
   updated: Date | null;
   query: string;
@@ -216,27 +221,12 @@ function WorkspaceOverviewContent({
   onNextPage: () => void;
 }) {
   const router = useRouter();
-  const { account, capabilities, local } = useWorkspaceSession();
+  const { capabilities } = useWorkspaceSession();
   const [lookup, setLookup] = useState("");
 
   const hasActiveFilter = Boolean(search || status);
   const auditEnabled = !!capabilities?.features.application_audit;
   const activeProjects = projects.filter((p) => !p.archived_at);
-
-  const metrics = computeOverviewMetrics({
-    items,
-    projects,
-    account,
-    local,
-  });
-
-  const isFirstTimeEmpty = isEmptyWorkspaceState({
-    itemsCount: items.length,
-    projectsCount: activeProjects.length,
-    hasActiveFilter,
-    loading,
-    error,
-  });
 
   function handleLookupSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -246,133 +236,13 @@ function WorkspaceOverviewContent({
     }
   }
 
-  // =========================================================================
-  // INTENTIONAL FIRST-TIME EMPTY WORKSPACE STATE
-  // =========================================================================
-  if (isFirstTimeEmpty) {
-    return (
-      <div className="wb-empty-canvas">
-        {healthError && (
-          <div className="wb-alert" role="alert">
-            <span>Service connection lost: unable to reach API or ledger.</span>
-          </div>
-        )}
-
-        <header className="wb-empty-hero">
-          <span className="wb-empty-kicker">Personal workspace</span>
-          <h1>Start your first security review</h1>
-          <p>
-            Run deterministic static checks against a source archive or pinned
-            GitHub commit, or verify a specific reported security claim with
-            reproducible evidence.
-          </p>
-        </header>
-
-        <section
-          className="wb-empty-grid"
-          aria-label="Primary workspace starting workflows"
-        >
-          <div className="wb-empty-primary">
-            <div className="wb-empty-primary-head">
-              <h2>Audit a repository</h2>
-              <p>
-                Inspect source snapshots in an isolated read-only scanner with
-                explicit coverage bounds, finding triage, and revision diffs.
-              </p>
-            </div>
-
-            <ul className="wb-empty-checklist">
-              <li>Accepts uploaded .tar.gz source archives or pinned commits</li>
-              <li>Reports assessed, partial, skipped, and failed rule checks</li>
-              <li>Tracks changes safely across revisions inside a project</li>
-            </ul>
-
-            <div className="wb-empty-primary-actions">
-              <Link
-                href="/workspace/audits/new"
-                className="wb-btn wb-btn-primary"
-              >
-                <FileSearch size={15} aria-hidden="true" />
-                <span>Audit a repository</span>
-              </Link>
-              <span className="wb-empty-status-note">
-                {auditEnabled
-                  ? "Offline static scanner ready"
-                  : "Scanner gated · review setup"}
-              </span>
-            </div>
-          </div>
-
-          <div className="wb-empty-secondary">
-            <div className="wb-empty-option">
-              <h3>Verify a finding</h3>
-              <p>
-                Evaluate a single security claim against source predicates, a
-                saved audit finding, or recorded CI evidence with clear
-                provenance.
-              </p>
-              <Link
-                href="/workspace/verifications/new"
-                className="wb-empty-option-link"
-              >
-                <span>Open claim verification</span>
-                <ArrowRight size={14} aria-hidden="true" />
-              </Link>
-            </div>
-
-            <div className="wb-empty-option">
-              <h3>Inspect recorded examples</h3>
-              <p>
-                Review sanitized static audit reports and Firecracker proof
-                bundles before submitting private source code.
-              </p>
-              <Link href="/examples" className="wb-empty-option-link">
-                <span>Browse recorded examples</span>
-                <ArrowRight size={14} aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        <footer className="wb-empty-footer">
-          <div className="wb-empty-footer-links">
-            <Link href="/workspace/projects">Create a project</Link>
-            <Link href="/workspace/settings">Account &amp; security</Link>
-            <Link href="/guide">How Cairn reviews code</Link>
-          </div>
-
-          <form className="wb-empty-lookup" onSubmit={handleLookupSubmit}>
-            <label className="sr-only" htmlFor="wb-empty-id-lookup">
-              Open investigation by ID
-            </label>
-            <input
-              id="wb-empty-id-lookup"
-              className="wb-input"
-              required
-              pattern={"inv-[a-zA-Z0-9\\-]{1,100}"}
-              placeholder="Open by ID (inv-…)"
-              value={lookup}
-              onChange={(e) => setLookup(e.target.value)}
-            />
-            <button type="submit" className="wb-btn wb-btn-secondary">
-              Open
-            </button>
-          </form>
-        </footer>
-      </div>
-    );
-  }
-
-  // =========================================================================
-  // POPULATED WORKSPACE OVERVIEW
-  // =========================================================================
   const localScannerStatus = capabilityStatusLabel(
     capabilities?.dependencies.local_scanner,
   );
   const cloudIsolationStatus = capabilityStatusLabel(
     capabilities?.dependencies.cloud_isolation,
   );
-  const claimReviewReady = Boolean(capabilities?.features.claim_review ?? true);
+  const claimReviewReady = Boolean(capabilities?.features.claim_review);
 
   return (
     <div>
@@ -382,71 +252,33 @@ function WorkspaceOverviewContent({
         </div>
       )}
 
-      <header className="wb-page-intro">
-        <div>
-          <h1>Overview</h1>
-          <p>
-            Recent static audits, single-claim verifications, and tracked
-            projects in your personal workbench.
-          </p>
+      {items.length === 0 && activeProjects.length === 0 && !hasActiveFilter && !loading && !projectsLoading && !error && !projectsError ? <>
+      <header className="review-launch">
+        <div className="review-launch-copy">
+          <h1>Verify a finding</h1>
+          <p>Check a security claim against a specific revision. Get a verdict you can trace to the evidence.</p>
+          {claimReviewReady ? (
+            <Link href="/workspace/verifications/new" className="review-launch-action">
+              Start verification <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          ) : <p role="status">Claim verification is unavailable.</p>}
         </div>
-        <div className="wb-intro-actions">
-          <Link href="/workspace/audits/new" className="wb-btn wb-btn-primary">
-            <FileSearch size={14} aria-hidden="true" />
-            <span>Audit a repository</span>
-          </Link>
-          <Link
-            href="/workspace/verifications/new"
-            className="wb-btn wb-btn-secondary"
-          >
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>Verify a finding</span>
-          </Link>
+        <div className="review-launch-art" aria-hidden="true">
+          <Image src="/art/workflow-verify.png" alt="" width={1156} height={831} sizes="(max-width: 640px) 150px, 400px" />
         </div>
       </header>
-
-      <section className="wb-summary-strip" aria-label="Workspace summary">
-        <div className="wb-summary-cell">
-          <span className="wb-summary-label">Projects</span>
-          <div className="wb-summary-value-row">
-            <strong className="wb-summary-value">
-              {metrics.activeProjects}
-            </strong>
-            <span className="wb-summary-sub">Active tracked</span>
-          </div>
-        </div>
-        <div className="wb-summary-cell">
-          <span className="wb-summary-label">Recent reviews</span>
-          <div className="wb-summary-value-row">
-            <strong className="wb-summary-value">
-              {metrics.recentReviews}
-            </strong>
-            <span className="wb-summary-sub">Loaded on page</span>
-          </div>
-        </div>
-        <div className="wb-summary-cell">
-          <span className="wb-summary-label">Needs attention</span>
-          <div className="wb-summary-value-row">
-            <strong
-              className={`wb-summary-value ${
-                metrics.needsAttention > 0 ? "is-attention" : ""
-              }`}
-            >
-              {metrics.needsAttention}
-            </strong>
-            <span className="wb-summary-sub">Findings or failed runs</span>
-          </div>
-        </div>
-        <div className="wb-summary-cell">
-          <span className="wb-summary-label">Allowance</span>
-          <div className="wb-summary-value-row">
-            <strong className="wb-summary-value">
-              {metrics.allowanceValue}
-            </strong>
-            <span className="wb-summary-sub">{metrics.allowanceSublabel}</span>
-          </div>
-        </div>
-      </section>
+      <nav className="review-paths" aria-label="More review workflows">
+        <Link href="/workspace/audits/new"><FileSearch aria-hidden="true" /><span><strong>Audit a repository</strong><small>{auditEnabled ? "Run static checks on a source snapshot" : "View audit availability"}</small></span><ArrowRight aria-hidden="true" /></Link>
+        <Link href="/examples"><BookOpen aria-hidden="true" /><span><strong>Recorded examples</strong><small>Inspect a finding and its retest</small></span><ArrowRight aria-hidden="true" /></Link>
+      </nav>
+      </> : <header className="overview-heading">
+        <h1>Workspace overview</h1>
+        <nav aria-label="Review workflows">
+          <Link href="/examples">Recorded examples</Link>
+          {auditEnabled && <Link href="/workspace/audits/new">Audit a repository</Link>}
+          {claimReviewReady ? <Link className="wb-btn wb-btn-primary" href="/workspace/verifications/new">Verify a finding <ArrowRight size={16} aria-hidden="true" /></Link> : <span>Verification unavailable</span>}
+        </nav>
+      </header>}
 
       {error && (
         <div className="wb-alert" role="alert">
@@ -472,7 +304,7 @@ function WorkspaceOverviewContent({
             </Link>
           </div>
 
-          <form
+          {(items.length > 0 || hasActiveFilter) && <form
             className="wb-table-toolbar"
             onSubmit={(event) => {
               event.preventDefault();
@@ -519,7 +351,7 @@ function WorkspaceOverviewContent({
                 <RefreshCw size={14} aria-hidden="true" />
               </button>
             </div>
-          </form>
+          </form>}
 
           {loading ? (
             <div
@@ -729,7 +561,7 @@ function WorkspaceOverviewContent({
                 </div>
               )}
             </div>
-          ) : (
+          ) : error ? null : (
             <div className="wb-table-frame">
               <div className="wb-filter-empty">
                 <h3>
@@ -740,7 +572,7 @@ function WorkspaceOverviewContent({
                 <p>
                   {hasActiveFilter
                     ? "No workspace reviews matched your current search or execution status filter."
-                    : "Run a static audit or claim verification on one of your projects to record evidence here."}
+                    : "Your saved verdicts and source revisions will appear here after your first review."}
                 </p>
                 {hasActiveFilter ? (
                   <button
@@ -750,14 +582,7 @@ function WorkspaceOverviewContent({
                   >
                     Clear filters
                   </button>
-                ) : (
-                  <Link
-                    href="/workspace/audits/new"
-                    className="wb-btn wb-btn-primary"
-                  >
-                    Audit a repository
-                  </Link>
-                )}
+                ) : null}
               </div>
             </div>
           )}
@@ -775,7 +600,7 @@ function WorkspaceOverviewContent({
             </div>
 
             <div className="wb-panel">
-              {activeProjects.length > 0 ? (
+              {projectsError ? <p role="alert">{projectsError} <button onClick={onReload}>Retry</button></p> : projectsLoading ? <p role="status">Loading projects…</p> : activeProjects.length > 0 ? (
                 <ul className="wb-project-list">
                   {activeProjects.slice(0, 5).map((project) => {
                     const latestOutcome = project.latest_audit_outcome
@@ -844,10 +669,8 @@ function WorkspaceOverviewContent({
             </div>
           </section>
 
-          <section aria-label="Direct record lookup">
-            <div className="wb-section-head">
-              <h2>Open by ID</h2>
-            </div>
+          <details className="overview-utility">
+            <summary>Open by ID</summary>
             <div className="wb-panel">
               <form className="wb-lookup-form" onSubmit={handleLookupSubmit}>
                 <label className="sr-only" htmlFor="wb-direct-lookup">
@@ -867,11 +690,11 @@ function WorkspaceOverviewContent({
                 </button>
               </form>
             </div>
-          </section>
+          </details>
 
-          <section aria-label="Environment readiness">
+          <details className="overview-utility"><summary>Environment details</summary>
             <div className="wb-section-head">
-              <h2>Environment</h2>
+
               <Link href="/workspace/settings" className="wb-inline-link">
                 <span>Settings</span>
                 <ArrowRight size={13} aria-hidden="true" />
@@ -907,7 +730,7 @@ function WorkspaceOverviewContent({
                 </div>
               </dl>
             </div>
-          </section>
+          </details>
         </aside>
       </div>
 
