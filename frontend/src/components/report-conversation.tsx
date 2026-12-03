@@ -121,6 +121,11 @@ export function ReportConversation({ id }: { id: string }) {
           </button>
         </p>
       )}
+      {!data && !error && (
+        <p className="field-hint" role="status">
+          Loading saved questions…
+        </p>
+      )}
       {data?.turns.map((t) => (
         <article key={t.position}>
           <h3>{t.question}</h3>
