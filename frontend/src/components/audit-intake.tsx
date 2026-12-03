@@ -190,14 +190,19 @@ export function AuditIntake({
   }
 
   return (
-    <div className="submission-layout">
-      <section className="content-panel workspace-entry">
+    <div className="claim-intake">
+    <div className="page-heading">
+      <div>
         <h1>Audit a repository</h1>
         <p>
           Analyze an uploaded source archive or pinned GitHub commit strictly as
           untrusted data inside an isolated non-root scanner with outbound
           networking disabled.
         </p>
+      </div>
+    </div>
+    <div className="submission-layout">
+      <section className="content-panel workspace-entry">
 
         {!enabled && (
           <div className="inline-warning" role="status">
@@ -445,6 +450,7 @@ export function AuditIntake({
           </li>
         </ul>
       </aside>
+    </div>
     </div>
   );
 }
